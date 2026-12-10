@@ -1,5 +1,4 @@
-; RAM TOS loader, the first 34 bytes of TOS.IMG: copies the image behind it (OS header on) to
-; os_beg, the address the OS is linked for, up to endaesbss, and starts it there.
+; copy osimg to os_beg and jump to it
 	.globl	endaesbss
 	.text
 	move.w	#$2700,sr

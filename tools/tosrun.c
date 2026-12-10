@@ -1,11 +1,6 @@
 /*
- * RAVEN: run an Atari TOS program on the host with crosstos (Musashi + GEMDOS emulation).
- *
+ * crosstos runner
  * usage: tosrun [-e NAME=VALUE]... program.ttp [args...]
- *
- * The program is loaded from a file instead of being compiled in as with the crosstos
- * front end. -e adds a variable to the TOS environment. The host exit code is the
- * program's Pterm code.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -13,9 +8,9 @@
 #include <string.h>
 #include "cpu.h"
 
-uint8_t binary[1];      /* crosstos' own front end links its program in here */
+uint8_t binary[1];      /* unused, crosstos needs it */
 
-#define TPA_SIZE    0           /* the biggest free block */
+#define TPA_SIZE    0           /* largest block */
 
 static uint8_t *load(const char *path)
 {
@@ -67,7 +62,7 @@ int main(int argc, char **argv, char **envp)
 
     sys_pd = cpu_init(argc, argv, envp);
 
-    /* replace the default "PATH=." environment */
+    /* environment */
     a = cpu_read_long(sys_pd + 44);
     for (i = 0; i < nenv; i++) {
         const char *s = env[i];

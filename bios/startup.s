@@ -2191,9 +2191,10 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	move.l	#savend,savptr.w	; register-save pointer for traps 13&14
 	move.l	#_rts,swv_vec.w		; ignore monitor changes for now
 	clr.l	_drvbits.w		; clobber "drive-alive" bits
-.if systype == ram
-	clr.w	_bootdev.w		; clear bootdev
-.endif
+* RAVEN
+*.if systype == ram
+*	clr.w	_bootdev.w		; clear bootdev
+*.endif
 *
 * clear of bootdev backed out 11/2/88 AKP because it prevents tricks
 * like bootable RAMdisks.  The no-change lobby wins this time.

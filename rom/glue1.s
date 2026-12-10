@@ -1,5 +1,4 @@
-; Common blocks of allbios.owu and smvdi.o as .bss, in the order aln allocates them,
-; then endos (start of the AES bss).  tos404.img has them between the GEMDOS and AES bss.
+; bios/vdi common blocks
 	.globl	_seed
 	.globl	_PR
 	.globl	_prtbyt

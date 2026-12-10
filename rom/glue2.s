@@ -1,4 +1,4 @@
-; GEM magic block (os_magic points here): magic, end of the AES bss, AES start
+; GEM magic, end of the AES bss, AES start
 	.globl	the_magic
 	.globl	endaesbss
 	.globl	gemstart

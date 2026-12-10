@@ -1,10 +1,7 @@
 /*
- * RAVEN: write the text and data of an aln -a output (header $601B) as a TOS image.
- *
- * usage: romimg abs img size [banks]   ROM: fill with $FF to size-2*banks bytes and append
- *                                       the CRC-16 (poly $1021, start 0) startup.s checks, one
- *                                       per chip (byte n is in chip n mod banks), high bytes first
- *        romimg abs img                RAM: text and data only
+ * aln -a output to TOS image
+ * usage: romimg abs img size [banks]   ROM, $FF padding + CRC-16
+ *        romimg abs img                RAM
  */
 #include <stdio.h>
 #include <stdlib.h>

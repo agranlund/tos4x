@@ -1,5 +1,3 @@
-; GEM magic block (os_magic points here): magic, end of the memory the OS uses (for a RAM TOS the
-; end of the image), AES start. TOS.IMG ends with the 4 bytes after endaesbss.
 	.globl	the_magic
 	.globl	endaesbss
 	.globl	gemstart

@@ -9,6 +9,7 @@ W       := $(abspath $(OUT))/root
 LOG     := $(abspath $(OUT))/log
 TOSRUN  := $(abspath $(OUT))/bin/tosrun
 ROMIMG  := $(abspath $(OUT))/bin/romimg
+PRGIMG  := $(abspath $(OUT))/bin/prgimg
 
 export LC_ALL := C
 export TOS_ROOT_PATH := $(W)
@@ -23,10 +24,10 @@ stage = rm -rf $(W)/$(1) && cp -R $(2) $(W)/$(1) && find $(W)/$(1) -type f -exec
 tosmake = @echo '  $(1): make $(4)'; (cd $(W)/$(1) && $(TOSRUN) -e 'PATH=$(2)' -e 'INCLUDE=C:\LC\INCLUDE' -e 'MACPATH=$(3)' \
 	$(W)/lc/bin/MAKE.TTP $(4) </dev/null) >>$(LOG)/$(5).log 2>&1 || { tail -30 $(LOG)/$(5).log; exit 1; }
 
-# $(call run,dir,input,prog,log): prog with input as its keyboard
+# $(call run,dir,input,prog,log): prog with input on stdin
 run = @echo '  $(1): $(notdir $(3))'; (cd $(W)/$(1) && printf '$(2)' | $(TOSRUN) $(3)) >>$(LOG)/$(4).log 2>&1 || { tail -30 $(LOG)/$(4).log; exit 1; }
 
-# $(call ifile,dir,name): the file name in dir, matched without case
+# $(call ifile,dir,name): case insensitive file name
 ifile = "$$(find $(W)/$(1) -maxdepth 1 -iname '$(2)' | head -1)"
 
 srcs = $(shell find $(1) -type f)
@@ -61,6 +62,9 @@ $(TOSRUN): tools/tosrun.c $(CROSSTOS_OBJ) | $(OUT)/bin
 	$(CC) -O2 -w -I$(CROSSTOS) -I$(CROSSTOS)/tinyalloc -o $@ $^
 
 $(ROMIMG): tools/romimg.c | $(OUT)/bin
+	$(CC) -O2 -Wall -o $@ $<
+
+$(PRGIMG): tools/prgimg.c | $(OUT)/bin
 	$(CC) -O2 -Wall -o $@ $<
 
 $(OUT)/obj $(OUT)/bin:
@@ -132,28 +136,27 @@ $(OUT)/pixvdi.done: $(OUT)/root.done $(OUT)/vdivtg.done $(call srcs,pixvdi)
 $(OUT)/aes.done: $(OUT)/root.done $(call srcs,aes)
 	@echo AES; rm -f $(LOG)/aes.log
 	$(call stage,aes,aes)
-	@# NEWGLUE makes glue.XXX from gemXXX.rsc, deskXXX.rsc, deskXXX.inf in one session; the bytes
-	@# it never writes keep the previous country's. glue.swe was made right after a Spanish glue.
+	@# NEWGLUE leaves stale bytes from the previous country; glue.swe followed spa
 	$(call run,aes,spa\rswe\rexit\r,$(W)/glue/NEWGLUE.PRG,aes)
 	$(call run,aes,fre\rgrm\rita\rspa\rusa\rexit\r,$(W)/glue/NEWGLUE.PRG,aes)
-	@# glue.ita was made right after the German resource of 1993-01-19: its padding held those bytes
+	@# glue.ita: padding from the 1993-01-19 German resource
 	printf '\000\000\014\030' | dd of=$(call ifile,aes,glue.ita) bs=1 seek=5326 conv=notrunc 2>/dev/null
-	@# the shipped glue.grm holds rsh_rssize bytes of deskgrm.rsc (SIZEGLUE), 2 fewer than the file
+	@# glue.grm: made with SIZEGLUE
 	$(call run,aes,grm\rexit\r,$(W)/glue/SIZEGLUE.PRG,aes)
-	@# TOS cuts functions.o in the AES link list to function.o
+	@# functions.o -> function.o
 	perl -pi -e 's/functions\.o/function.o/g' $(W)/aes/makeimg $(W)/aes/makeprg
-	@# Swedish in the ROM: enable the next two lines.
+	@# Swedish in ROM:
 	@# perl -pi -e 's|/\*EXTERN\tBYTE\tSWERSC\[\];\*/|EXTERN\tBYTE\tSWERSC[];|; s|USARSC\t\t/\* suppose to be SWEDISH\t\*/|SWERSC\t\t/* SWEDISH\t*/|' $(W)/aes/gemrom.c
 	@# perl -pi -e 's/-i glue\.ita _ITARSC -i glue\.spa/-i glue.ita _ITARSC -i glue.swe _SWERSC -i glue.spa/' $(W)/aes/makeimg
 	$(call tosmake,aes,$(PATH_LC),C:\INC\,-f makeimg,aes)
-	@# USA.PRG gives Swedish its own resources: gemrom.c, then gemrom.oo again for makeprg
+	@# Swedish in USA.PRG
 	perl -pi -e 's|/\*EXTERN\tBYTE\tSWERSC\[\];\*/|EXTERN\tBYTE\tSWERSC[];|; s|USARSC\t\t/\* suppose to be SWEDISH\t\*/|SWERSC\t\t/* SWEDISH\t*/|' $(W)/aes/gemrom.c
 	rm -f $(call ifile,aes,gemrom.oo)
 	$(call tosmake,aes,$(PATH_LC),C:\INC\,-f makeprg,aes)
 	touch $@
 
 # ------------------------------------------------------------
-# ROM, bios, vdi, gemdos, aes linked to $e00000
+# ROM
 # ------------------------------------------------------------
 $(OUT)/tos.img: $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(ROMIMG) $(call srcs,rom)
 	@echo ROM; rm -f $(LOG)/rom.log
@@ -167,9 +170,9 @@ $(OUT)/tos.img: $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/ae
 	cp $(W)/rom/TOS.IMG $@
 
 # ------------------------------------------------------------
-# RAM, glue0, text, data ($400), bss
+# RAM TOS
 # ------------------------------------------------------------
-# the first link, at any address, gives the bss size and so the address
+# first link gets the bss size
 $(OUT)/ramtos.addr: $(OUT)/biosram.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(call srcs,ramtos)
 	@echo RAMTOS; rm -f $(LOG)/ramtos.log
 	$(call stage,ramtos,ramtos)
@@ -187,9 +190,9 @@ $(OUT)/tosram.img: $(OUT)/ramtos.addr $(ROMIMG)
 	$(ROMIMG) $(call ifile,ramtos,tos.abs) $(W)/ramtos/TOS.IMG
 	cp $(W)/ramtos/TOS.IMG $@
 
-$(OUT)/tosram.prg: $(OUT)/tosram.img
-	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,tosram.prg,ramtos)
-	cp $(call ifile,ramtos,tosram.prg) $@
+$(OUT)/tosram.prg: $(OUT)/tosram.img $(PRGIMG)
+	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,loader.prg,ramtos)
+	$(PRGIMG) $(call ifile,ramtos,loader.prg) $< $@
 
 check: all
 	sh tools/check.sh $(LST) $(W)

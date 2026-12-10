@@ -1,6 +1,6 @@
 #!/bin/sh
-# RAVEN: compare files with "crc size D:\path" lines (POSIX cksum), as the runner's check.
-# usage: check.sh listfile root      D:\ is root; names are matched without case
+# verify cksum list
+# usage: check.sh listfile root
 list=$1 root=$2
 ok=0 bad=0 miss=0
 
