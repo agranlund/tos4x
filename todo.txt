@@ -1,0 +1,24 @@
+ramtos:
+- dont clear _bootdev
+- loader code is tiny, embedd image and output standalone prg
+
+
+todo:
+- vbr, pmmu, memdet, other general hw init
+- skip floppy detect
+- skip blitter detect
+- skip sound dma and dsp detect and setup
+- ikbd handling (no acia)
+
+- replace nvram funcs
+- replace screen init and setup (physbase, mode etc)
+mono is fine here, nova provides other res
+
+- polling ide
+
+- boot img draws with blitter, skip.
+
+- hw blit functions replaced with sw ditos
+for mono is enough, nova provides other res
+
+- investigate if pixvdi can be enabled?
