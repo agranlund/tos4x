@@ -1463,7 +1463,7 @@ blt_0_count:
 
 	dbra	d5,blt_0_loop
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d5			; d2 <- cache control register
 	bset.l	#11,d5			; set "Clr DATA Cache" bit

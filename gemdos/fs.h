@@ -595,6 +595,9 @@ long setjmp _P(( jmp_buf buf ));
 long longjmp _P(( jmp_buf buf, long code ));
 
 volatile void gouser _P(( void ));
+#if RAVEN
+void cpushall _P(( void ));
+#endif
 
 voidfn clksync _P(( void ));
 voidfn upd_tod _P(( void ));

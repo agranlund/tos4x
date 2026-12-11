@@ -203,7 +203,7 @@ vl_cont:
 	addq.w	#2,a1			; a1 -> start of next plane
 	dbra	d0,vl_loop		; do the next plane
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d0			; d2 <- cache control register
 	bset.l	#11,d0			; set "Clr DATA Cache" bit
@@ -295,7 +295,7 @@ hl_cont:
 	addq.l	#2,a1			; a1 -> next dst plane
 	dbra	d7,hl_loop
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d7			; d2 <- cache control register
 	bset.l	#11,d7			; set "Clr DATA Cache" bit

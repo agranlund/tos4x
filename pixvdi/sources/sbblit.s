@@ -141,9 +141,8 @@ OPAQUE	=	-4
 *	d4.w	X max source
 *	d6.w	X max destination
 *-
-.ifeq	P68030
-
 sb_bitblt:
+.if	CPU=30
 	;
 	; We are going to compile things in memory later on, so flush the
 	; the instruction cache if we are on a 68030
@@ -151,11 +150,6 @@ sb_bitblt:
 	movec.l	cacr,d5			; d5 <- cache control register
 	bset.l	#3,d5			; set "Clr Instr Cache" bit
 	movec.l	d5,cacr			; clear the instruction cache
-
-.else
-
-sb_bitblt:
-
 .endc
 	move.l  _lineAVar,a4		; a4 -> linea var struct
 	clr.w	OPAQUE(a6)		; set OPAQUE flag off

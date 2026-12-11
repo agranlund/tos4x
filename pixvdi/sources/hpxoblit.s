@@ -218,7 +218,7 @@ blt_p_sync:
 	nop				; this is executed prior to restart
 	bmi	blt_p_sync		; quit if blt had finished
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d0			; d2 <- cache control register
 	bset.l	#11,d0			; set "Clr DATA Cache" bit
@@ -282,7 +282,7 @@ blt_n_sync:
 	nop				; this is executed prior to restart
 	bmi	blt_n_sync		; quit if blt had finished
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d0			; d2 <- cache control register
 	bset.l	#11,d0			; set "Clr DATA Cache" bit

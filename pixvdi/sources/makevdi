@@ -45,6 +45,18 @@
 
 .SUFFIXES: .o .c .s
 
+ifndef RAVEN
+RAVEN=1
+endif
+AFLAGS		=	-SU3 -D=RAVEN=$(RAVEN)
+
+# raven: no blitter, soft blit instead of hard blit
+ifeq '$(RAVEN)' '0'
+SMALN		=	nosftvdi.aln
+else
+SMALN		=	nohrdvdi.aln
+endif
+
 
 # Where we should put the objects
 DIR		=	..\objs
@@ -126,7 +138,7 @@ screen.prg:		$(SFILES) $(CFILES)
 #
 smvdi.o:		$(SFILES) $(CFILES)
 			egrep @check@ vdiincld.s gsxdef.h
-			aln $(SMVDIOBJ) -c nosftvdi.aln
+			aln $(SMVDIOBJ) -c $(SMALN)
 			@echo "SMVDI.O created"
 
 #
@@ -135,270 +147,270 @@ smvdi.o:		$(SFILES) $(CFILES)
 #
 smscreen.prg:		$(SFILES) $(CFILES)
 			egrep @check@ vdiincld.s gsxdef.h
-			aln $(SMSCREEN) -c nosftvdi.aln
+			aln $(SMSCREEN) -c $(SMALN)
 			@echo "SMSCREEN.PRG created"
 
 ###############################################################################
 
 
 $(DIR)\alone.o:		alone.s  lineaequ.s
-			mas -SU3  alone.s 
+			mas $(AFLAGS) alone.s 
 			mv alone.o $(DIR)\alone.o
 
 
 $(DIR)\blaster.o:	blaster.s lineaequ.s
-			mas -SU3  blaster.s 
+			mas $(AFLAGS) blaster.s 
 			mv blaster.o $(DIR)\blaster.o
 
 
 $(DIR)\blastman.o:	blastman.s lineaequ.s
-			mas -SU3  blastman.s
+			mas $(AFLAGS) blastman.s
 			mv blastman.o $(DIR)\blastman.o
 
 
 $(DIR)\blitinit.o:	blitinit.s vdiincld.s lineaequ.s
-			mas -SU3  blitinit.s
+			mas $(AFLAGS) blitinit.s
 			mv blitinit.o $(DIR)\blitinit.o
 
 
 $(DIR)\colorep.o:	colorep.s vdiincld.s lineaequ.s
-			mas -SU3 colorep.s
+			mas $(AFLAGS) colorep.s
 			mv colorep.o $(DIR)\colorep.o
 
 
 $(DIR)\copyrfm.o:	copyrfm.s lineaequ.s
-			mas -SU3 copyrfm.s
+			mas $(AFLAGS) copyrfm.s
 			mv copyrfm.o $(DIR)\copyrfm.o
 
 
 $(DIR)\entry.o:		entry.s lineaequ.s
-			mas -SU3  entry.s
+			mas $(AFLAGS) entry.s
 			mv entry.o $(DIR)\entry.o
 
 
 $(DIR)\escape.o:	escape.s lineaequ.s devequ.s
-			mas -SU3  escape.s
+			mas $(AFLAGS) escape.s
 			mv escape.o $(DIR)\escape.o
 
 
 $(DIR)\gsxasm1.o:	gsxasm1.s vdiincld.s lineaequ.s
-			mas -SU3  gsxasm1.s
+			mas $(AFLAGS) gsxasm1.s
 			mv gsxasm1.o $(DIR)\gsxasm1.o
 
 
 $(DIR)\gsxasm2.o:	gsxasm2.s lineaequ.s
-			mas -SU3  gsxasm2.s
+			mas $(AFLAGS) gsxasm2.s
 			mv gsxasm2.o $(DIR)\gsxasm2.o
 
 
 $(DIR)\hbescape.o:	hbescape.s lineaequ.s
-			mas -SU3  hbescape.s
+			mas $(AFLAGS) hbescape.s
 			mv hbescape.o $(DIR)\hbescape.o
 
 
 $(DIR)\hbline.o:	hbline.s lineaequ.s
-			mas -SU3  hbline.s
+			mas $(AFLAGS) hbline.s
 			mv hbline.o $(DIR)\hbline.o
 
 
 $(DIR)\hbmono.o:	hbmono.s lineaequ.s
-			mas -SU3  hbmono.s
+			mas $(AFLAGS) hbmono.s
 			mv hbmono.o $(DIR)\hbmono.o
 
 
 $(DIR)\hbbitblt.o:	hbbitblt.s lineaequ.s
-			mas -SU3  hbbitblt.s
+			mas $(AFLAGS) hbbitblt.s
 			mv hbbitblt.o $(DIR)\hbbitblt.o
 
 
 $(DIR)\hbrect.o:	hbrect.s lineaequ.s
-			mas -SU3  hbrect.s
+			mas $(AFLAGS) hbrect.s
 			mv hbrect.o $(DIR)\hbrect.o
 
 
 $(DIR)\hbtxtblt.o:	hbtxtblt.s lineaequ.s
-			mas -SU3  hbtxtblt.s
+			mas $(AFLAGS) hbtxtblt.s
 			mv hbtxtblt.o $(DIR)\hbtxtblt.o
 
 
 $(DIR)\jin.o:		jin.s vdiincld.s lineaequ.s
-			mas -SU3  jin.s
+			mas $(AFLAGS) jin.s
 			mv jin.o $(DIR)\jin.o
 
 
 $(DIR)\line1010.o:	line1010.s lineaequ.s
-			mas -SU3  line1010.s
+			mas $(AFLAGS) line1010.s
 			mv line1010.o $(DIR)\line1010.o
 
 
 $(DIR)\palette.o:	palette.s lineaequ.s
-			mas -SU3  palette.s
+			mas $(AFLAGS) palette.s
 			mv palette.o $(DIR)\palette.o
 
 
 $(DIR)\mono.o:		mono.s lineaequ.s
-			mas -SU3  mono.s
+			mas $(AFLAGS) mono.s
 			mv mono.o $(DIR)\mono.o
 
 
 $(DIR)\mouse.o:		mouse.s lineaequ.s
-			mas -SU3  mouse.s
+			mas $(AFLAGS) mouse.s
 			mv mouse.o $(DIR)\mouse.o
 
 
 $(DIR)\allgem.o:	allgem.s devequ.s lineaequ.s
-			mas -SU3  allgem.s
+			mas $(AFLAGS) allgem.s
 			mv allgem.o $(DIR)\allgem.o
 
 
 
 $(DIR)\sbblit.o:	sbblit.s vdiincld.s lineaequ.s
-			mas -SU3  sbblit.s 
+			mas $(AFLAGS) sbblit.s 
 			mv sbblit.o $(DIR)\sbblit.o
 
 
 $(DIR)\sbescape.o:	sbescape.s lineaequ.s
-			mas -SU3  sbescape.s
+			mas $(AFLAGS) sbescape.s
 			mv sbescape.o $(DIR)\sbescape.o
 
 
 $(DIR)\sbfrag.o:	sbfrag.s lineaequ.s
-			mas -SU3  sbfrag.s  
+			mas $(AFLAGS) sbfrag.s  
 			mv sbfrag.o $(DIR)\sbfrag.o
 
 
 $(DIR)\sbhline.o:	sbhline.s lineaequ.s
-			mas -SU3  sbhline.s 
+			mas $(AFLAGS) sbhline.s 
 			mv sbhline.o $(DIR)\sbhline.o
 
 
 $(DIR)\sbmono.o:	sbmono.s lineaequ.s
-			mas -SU3  sbmono.s  
+			mas $(AFLAGS) sbmono.s  
 			mv sbmono.o $(DIR)\sbmono.o
 
 
 $(DIR)\sbsctlog.o:	sbsctlog.s lineaequ.s
-			mas -SU3  sbsctlog.s 
+			mas $(AFLAGS) sbsctlog.s 
 			mv sbsctlog.o $(DIR)\sbsctlog.o
 
 
 $(DIR)\sbscolog.o:	sbscolog.s lineaequ.s
-			mas -SU3  sbscolog.s 
+			mas $(AFLAGS) sbscolog.s 
 			mv sbscolog.o $(DIR)\sbscolog.o
 
 
 $(DIR)\sbscrn.o:	sbscrn.s lineaequ.s
-			mas -SU3  sbscrn.s 
+			mas $(AFLAGS) sbscrn.s 
 			mv sbscrn.o $(DIR)\sbscrn.o
 
 
 $(DIR)\sbsctran.o:	sbsctran.s lineaequ.s
-			mas -SU3  sbsctran.s 
+			mas $(AFLAGS) sbsctran.s 
 			mv sbsctran.o $(DIR)\sbsctran.o
 
 
 $(DIR)\sbscopaq.o:	sbscopaq.s lineaequ.s
-			mas -SU3  sbscopaq.s 
+			mas $(AFLAGS) sbscopaq.s 
 			mv sbscopaq.o $(DIR)\sbscopaq.o
 
 
 $(DIR)\sbtxtblt.o:	sbtxtblt.s lineaequ.s
-			mas -SU3  sbtxtblt.s
+			mas $(AFLAGS) sbtxtblt.s
 			mv sbtxtblt.o $(DIR)\sbtxtblt.o
 
 
 $(DIR)\sbvline.o:	sbvline.s lineaequ.s
-			mas -SU3  sbvline.s 
+			mas $(AFLAGS) sbvline.s 
 			mv sbvline.o $(DIR)\sbvline.o
 
 
 $(DIR)\spxesc.o:	spxesc.s lineaequ.s
-			mas -SU3  spxesc.s 
+			mas $(AFLAGS) spxesc.s 
 			mv spxesc.o $(DIR)\spxesc.o
 
 
 $(DIR)\spxvline.o:	spxvline.s lineaequ.s
-			mas -SU3  spxvline.s 
+			mas $(AFLAGS) spxvline.s 
 			mv spxvline.o $(DIR)\spxvline.o
 
 
 $(DIR)\spxtxtbl.o:	spxtxtbl.s lineaequ.s
-			mas -SU3  spxtxtbl.s 
+			mas $(AFLAGS) spxtxtbl.s 
 			mv spxtxtbl.o $(DIR)\spxtxtbl.o
 
 
 $(DIR)\spxmono.o:	spxmono.s lineaequ.s
-			mas -SU3  spxmono.s 
+			mas $(AFLAGS) spxmono.s 
 			mv spxmono.o $(DIR)\spxmono.o
 
 
 $(DIR)\spxhline.o:	spxhline.s lineaequ.s
-			mas -SU3  spxhline.s 
+			mas $(AFLAGS) spxhline.s 
 			mv spxhline.o $(DIR)\spxhline.o
 
 
 $(DIR)\pxabline.o:	pxabline.s lineaequ.s
-			mas -SU3  pxabline.s 
+			mas $(AFLAGS) pxabline.s 
 			mv pxabline.o $(DIR)\pxabline.o
 
 
 $(DIR)\pxrectfl.o:	pxrectfl.s lineaequ.s
-			mas -SU3  pxrectfl.s 
+			mas $(AFLAGS) pxrectfl.s 
 			mv pxrectfl.o $(DIR)\pxrectfl.o
 
 
 $(DIR)\textblt.o:	textblt.s lineaequ.s
-			mas -SU3  textblt.s
+			mas $(AFLAGS) textblt.s
 			mv textblt.o $(DIR)\textblt.o
 
 
 $(DIR)\vdivar.o:	vdivar.s lineaequ.s
-			mas -SU3  vdivar.s  
+			mas $(AFLAGS) vdivar.s  
 			mv vdivar.o $(DIR)\vdivar.o
 
 
 $(DIR)\xfrmform.o:	xfrmform.s lineaequ.s
-			mas -SU3  xfrmform.s
+			mas $(AFLAGS) xfrmform.s
 			mv xfrmform.o $(DIR)\xfrmform.o
 
 
 $(DIR)\pxmouse.o:	pxmouse.s lineaequ.s
-			mas -SU3  pxmouse.s
+			mas $(AFLAGS) pxmouse.s
 			mv pxmouse.o $(DIR)\pxmouse.o
 
 
 $(DIR)\pxtform.o:	pxtform.s lineaequ.s
-			mas -SU3  pxtform.s
+			mas $(AFLAGS) pxtform.s
 			mv pxtform.o $(DIR)\pxtform.o
 
 
 $(DIR)\routines.o:	routines.s vdiincld.s lineaequ.s
-			mas -SU3  routines.s
+			mas $(AFLAGS) routines.s
 			mv routines.o $(DIR)\routines.o
 
 
 $(DIR)\spxtblit.o:	spxtblit.s lineaequ.s
-			mas -SU3  spxtblit.s
+			mas $(AFLAGS) spxtblit.s
 			mv spxtblit.o $(DIR)\spxtblit.o
 
 
 $(DIR)\spxoblit.o:	spxoblit.s lineaequ.s
-			mas -SU3  spxoblit.s
+			mas $(AFLAGS) spxoblit.s
 			mv spxoblit.o $(DIR)\spxoblit.o
 
 
 $(DIR)\hard.o:		hard.s lineaequ.s
-			mas -SU3  hard.s
+			mas $(AFLAGS) hard.s
 			mv hard.o $(DIR)\hard.o
 
 
 $(DIR)\hpxoblit.o:	hpxoblit.s lineaequ.s
-			mas -SU3  hpxoblit.s
+			mas $(AFLAGS) hpxoblit.s
 			mv hpxoblit.o $(DIR)\hpxoblit.o
 
 
 $(DIR)\cbssdefs.o:	cbssdefs.c portab.h gsxdef.h fontdef.h attrdef.h
-			cp68 cbssdefs.c m:cbssdefs.i
+			cp68 -DRAVEN=$(RAVEN) cbssdefs.c m:cbssdefs.i
 			c068 m:cbssdefs.i m:cbssdefs.1 m:cbssdefs.2 m:cbssdefs.3 -f
 			rm m:cbssdefs.i
 			c168 m:cbssdefs.1 m:cbssdefs.2 cbssdefs.s
@@ -412,7 +424,7 @@ $(DIR)\cbssdefs.o:	cbssdefs.c portab.h gsxdef.h fontdef.h attrdef.h
 
 
 $(DIR)\font6x6.o:	font6x6.c portab.h fontdef.h
-			cp68 font6x6.c m:font6x6.i
+			cp68 -DRAVEN=$(RAVEN) font6x6.c m:font6x6.i
 			c068 m:font6x6.i m:font6x6.1 m:font6x6.2 m:font6x6.3 -f
 			rm m:font6x6.i
 			c168 m:font6x6.1 m:font6x6.2 font6x6.s
@@ -426,7 +438,7 @@ $(DIR)\font6x6.o:	font6x6.c portab.h fontdef.h
 
 
 $(DIR)\font8x8.o: 	font8x8.c portab.h fontdef.h
-			cp68 font8x8.c m:font8x8.i
+			cp68 -DRAVEN=$(RAVEN) font8x8.c m:font8x8.i
 			c068 m:font8x8.i m:font8x8.1 m:font8x8.2 m:font8x8.3 -f
 			rm m:font8x8.i
 			c168 m:font8x8.1 m:font8x8.2 font8x8.s
@@ -440,7 +452,7 @@ $(DIR)\font8x8.o: 	font8x8.c portab.h fontdef.h
 
 
 $(DIR)\font8x16.o:	font8x16.c portab.h fontdef.h
-			cp68 font8x16.c m:font8x16.i
+			cp68 -DRAVEN=$(RAVEN) font8x16.c m:font8x16.i
 			c068 m:font8x16.i m:font8x16.1 m:font8x16.2 m:font8x16.3 -f
 			rm m:font8x16.i
 			c168 m:font8x16.1 m:font8x16.2 font8x16.s
@@ -454,7 +466,7 @@ $(DIR)\font8x16.o:	font8x16.c portab.h fontdef.h
 
 
 $(DIR)\fnt16x32.o:	fnt16x32.c portab.h fontdef.h
-			cp68 fnt16x32.c m:fnt16x32.i
+			cp68 -DRAVEN=$(RAVEN) fnt16x32.c m:fnt16x32.i
 			c068 m:fnt16x32.i m:fnt16x32.1 m:fnt16x32.2 m:fnt16x32.3 -f
 			rm m:fnt16x32.i
 			c168 m:fnt16x32.1 m:fnt16x32.2 fnt16x32.s
@@ -468,7 +480,7 @@ $(DIR)\fnt16x32.o:	fnt16x32.c portab.h fontdef.h
 
 
 $(DIR)\isin.o:		isin.c portab.h
-			cp68 isin.c m:isin.i
+			cp68 -DRAVEN=$(RAVEN) isin.c m:isin.i
 			c068 m:isin.i m:isin.1 m:isin.2 m:isin.3 -f
 			rm m:isin.i
 			c168 m:isin.1 m:isin.2 isin.s
@@ -482,7 +494,7 @@ $(DIR)\isin.o:		isin.c portab.h
 
 
 $(DIR)\jmptbl.o:	jmptbl.c gsxdef.h portab.h gsxextrn.h jmptbl.h
-			cp68 jmptbl.c m:jmptbl.i
+			cp68 -DRAVEN=$(RAVEN) jmptbl.c m:jmptbl.i
 			c068 m:jmptbl.i m:jmptbl.1 m:jmptbl.2 m:jmptbl.3 -f
 			rm m:jmptbl.i
 			c168 m:jmptbl.1 m:jmptbl.2 jmptbl.s
@@ -496,7 +508,7 @@ $(DIR)\jmptbl.o:	jmptbl.c gsxdef.h portab.h gsxextrn.h jmptbl.h
 
 
 $(DIR)\monobj.o:	monobj.c portab.h gsxdef.h gsxextrn.h
-			cp68 monobj.c m:monobj.i
+			cp68 -DRAVEN=$(RAVEN) monobj.c m:monobj.i
 			c068 m:monobj.i m:monobj.1 m:monobj.2 m:monobj.3 -f
 			rm m:monobj.i
 			c168 m:monobj.1 m:monobj.2 monobj.s
@@ -510,7 +522,7 @@ $(DIR)\monobj.o:	monobj.c portab.h gsxdef.h gsxextrn.h
 
 
 $(DIR)\monout.o:	monout.c $(HFILES)
-			cp68 monout.c m:monout.i
+			cp68 -DRAVEN=$(RAVEN) monout.c m:monout.i
 			c068 m:monout.i m:monout.1 m:monout.2 m:monout.3 -f
 			rm  m:monout.i
 			c168 m:monout.1 m:monout.2 monout.s
@@ -524,7 +536,7 @@ $(DIR)\monout.o:	monout.c $(HFILES)
 
 
 $(DIR)\seedfill.o:	seedfill.c portab.h gsxdef.h gsxextrn.h
-			cp68 seedfill.c m:seedfill.i
+			cp68 -DRAVEN=$(RAVEN) seedfill.c m:seedfill.i
 			c068 m:seedfill.i m:seedfill.1 m:seedfill.2 m:seedfill.3 -f
 			rm m:seedfill.i
 			c168 m:seedfill.1 m:seedfill.2 seedfill.s
@@ -538,7 +550,7 @@ $(DIR)\seedfill.o:	seedfill.c portab.h gsxdef.h gsxextrn.h
 
 
 $(DIR)\tables.o:	tables.c portab.h gsxdef.h styles.h
-			cp68 tables.c m:tables.i
+			cp68 -DRAVEN=$(RAVEN) tables.c m:tables.i
 			c068 m:tables.i m:tables.1 m:tables.2 m:tables.3 -f
 			rm m:tables.i
 			c168 m:tables.1 m:tables.2 tables.s
@@ -552,7 +564,7 @@ $(DIR)\tables.o:	tables.c portab.h gsxdef.h styles.h
 
 
 $(DIR)\text.o:		text.c portab.h gsxdef.h gsxextrn.h
-			cp68 text.c m:text.i
+			cp68 -DRAVEN=$(RAVEN) text.c m:text.i
 			c068 m:text.i m:text.1 m:text.2 m:text.3 -f
 			rm m:text.i
 			c168 m:text.1 m:text.2 text.s
@@ -566,7 +578,7 @@ $(DIR)\text.o:		text.c portab.h gsxdef.h gsxextrn.h
 
 
 $(DIR)\opnwk.o:		opnwk.c $(HFILES)
-			cp68 opnwk.c m:opnwk.i
+			cp68 -DRAVEN=$(RAVEN) opnwk.c m:opnwk.i
 			c068 m:opnwk.i m:opnwk.1 m:opnwk.2 m:opnwk.3 -f
 			rm m:opnwk.i
 			c168 m:opnwk.1 m:opnwk.2 opnwk.s
@@ -580,7 +592,7 @@ $(DIR)\opnwk.o:		opnwk.c $(HFILES)
 
 
 $(DIR)\ttcolor.o:	ttcolor.c portab.h gsxdef.h fontdef.h attrdef.h
-			cp68 ttcolor.c m:ttcolor.i
+			cp68 -DRAVEN=$(RAVEN) ttcolor.c m:ttcolor.i
 			c068 m:ttcolor.i m:ttcolor.1 m:ttcolor.2 m:ttcolor.3 -f
 			rm m:ttcolor.i
 			c168 m:ttcolor.1 m:ttcolor.2 ttcolor.s
@@ -593,7 +605,7 @@ $(DIR)\ttcolor.o:	ttcolor.c portab.h gsxdef.h fontdef.h attrdef.h
 
 
 $(DIR)\devices.o:	devices.c portab.h scrndev.h
-			cp68 devices.c m:devices.i
+			cp68 -DRAVEN=$(RAVEN) devices.c m:devices.i
 			c068 m:devices.i m:devices.1 m:devices.2 m:devices.3 -f
 			rm m:devices.i
 			c168 m:devices.1 m:devices.2 devices.s
@@ -606,7 +618,7 @@ $(DIR)\devices.o:	devices.c portab.h scrndev.h
 
 
 $(DIR)\init.o:		init.c $(HFILES)
-			cp68 init.c m:init.i
+			cp68 -DRAVEN=$(RAVEN) init.c m:init.i
 			c068 m:init.i m:init.1 m:init.2 m:init.3 -f
 			rm m:init.i
 			c168 m:init.1 m:init.2 init.s
@@ -619,7 +631,7 @@ $(DIR)\init.o:		init.c $(HFILES)
 
 
 $(DIR)\spcolor.o:	spcolor.c $(HFILES)
-			cp68 spcolor.c m:spcolor.i
+			cp68 -DRAVEN=$(RAVEN) spcolor.c m:spcolor.i
 			c068 m:spcolor.i m:spcolor.1 m:spcolor.2 m:spcolor.3 -f
 			rm m:spcolor.i
 			c168 m:spcolor.1 m:spcolor.2 spcolor.s
@@ -632,7 +644,7 @@ $(DIR)\spcolor.o:	spcolor.c $(HFILES)
 
 
 $(DIR)\trucolor.o:	trucolor.c $(HFILES)
-			cp68 trucolor.c m:trucolor.i
+			cp68 -DRAVEN=$(RAVEN) trucolor.c m:trucolor.i
 			c068 m:trucolor.i m:trucolor.1 m:trucolor.2 m:trucolor.3 -f
 			rm m:trucolor.i
 			c168 m:trucolor.1 m:trucolor.2 trucolor.s

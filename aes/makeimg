@@ -7,6 +7,10 @@
 ## on the makefile, so you don't need to go deleting a bunch
 ## of objects every time you make a new country.
 
+ifndef RAVEN
+RAVEN = 1
+endif
+
 ##
 #### Country definitions
 ## valid countries are: usa grm fre spa ita swe
@@ -37,7 +41,7 @@ COUNTRY = usa
 
 
 .c.o:
-	cp68 $*.c m:\$*.i
+	cp68 -DRAVEN=$(RAVEN) $*.c m:\$*.i
 	c068 m:\$*.i m:\$*.1 m:\$*.2 m:\$*.3 -f
 	c168 m:\$*.1 m:\$*.2 m:\$*.s
 	mac -6 m:\$*.s
@@ -45,7 +49,7 @@ COUNTRY = usa
 	copy m:\$*.o $*.o
 	del m:\$*.o
 .c.oo:
-	cp68 $*.c m:\$*.i
+	cp68 -DRAVEN=$(RAVEN) $*.c m:\$*.i
 	c068 m:\$*.i m:\$*.1 m:\$*.2 m:\$*.3 -f
 	c168 m:\$*.1 m:\$*.2 m:\$*.s
 	optimize m:\$*.s
@@ -54,7 +58,7 @@ COUNTRY = usa
 	copy m:\$*.o $*.oo
 	del m:\$*.o
 .s.o:
-	mas -us $*.s
+	mas -us -D=RAVEN=$(RAVEN) $*.s
 ##
 #### Default dependencies & object equates
 ##

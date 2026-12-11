@@ -558,6 +558,10 @@ bootcolor	equ	$fff		; WHITE for production ROMs
 .if (SPARROW == 0)
 	.globl	blt_init		; init the blitter chip
 .endif
+.if RAVEN
+	.globl	_rvscreen		; vga base
+	.globl	_rvpkgsp,_rvpkgstk	; findpackages stack
+.endif
 	.globl auxistat			; input-status
 	.globl constat
 	.globl midstat
@@ -1062,6 +1066,12 @@ sizeof_hdr = *-ostext			; = size of OS header
 
 reseth:
 	move.w	#$2700,sr		; super mode, no interrupts
+.if RAVEN
+	tst.w	_longframe.w		; warm reset?
+	beq	reseth1
+	jmp	coldboot
+reseth1:
+.endif
 
 .if systype == rom
 .if TT
@@ -1074,6 +1084,7 @@ reseth:
 * After reset, so that the memory controller is configured after
 * a warm boot, in case a PMMU lookup is required to decode cartbase.
 *-
+.if RAVEN=0
 .if SPARROW
 	move.w	sp_config,d0		; read to auto-config mem cntrlr
 .endif
@@ -1083,6 +1094,7 @@ reseth:
 	move.w	sp_config,d0		; read to auto-config mem cntrlr
 	move.w	#7,$ffff8940		; @TOWNS@: Added to fix problem in Sparrow
 								; hardware. GPIO has no pullup/down resist.
+.endif
 .endif
 * [ROM only]
 .endif
@@ -1108,7 +1120,7 @@ reset1:
 *  [ROM or RAM, M68030 only]
 *  Clobber the cache, the VBR, the PMMU
 *-
-.if M68030
+.if M68030 & (RAVEN=0)
 	move.l	#$0808,d0
 	movec	d0,cacr			; invalidate & disable both caches
 
@@ -1125,7 +1137,7 @@ tdis:	dc.l	0
 .text
 .endif
 
-.if SPARROW
+.if SPARROW & (RAVEN=0)
 *
 * Boot the sparrow up at 16MHz; there is little if any reason not to.
 * Makes the boot, including the CRC and RAM tests, faster.
@@ -1169,8 +1181,13 @@ tdis:	dc.l	0
 	beq	reset3			; no, this is a cold boot.
 .endif
 .if SPARROW
+.if RAVEN
+* always cold
+	bra	reset3
+.else
 	btst.b	#6,sp_clock
 	beq	reset3
+.endif
 .endif
 
 
@@ -1439,6 +1456,21 @@ spsic1:	move.l	(a0)+,(a1)+
 .if (TT == 0)
 
 .if SPARROW
+.if RAVEN
+* st-ram: probe 1mb steps until bus error, max 14mb
+	lea	$8000,sp
+	move.l	8,a4			; save berr
+	lea	rv_stq(pc),a0
+	move.l	a0,8
+	move.l	#$100000,d5
+rv_st1:	move.l	d5,a0
+	tst.l	(a0)			; berr past end
+	add.l	#$100000,d5
+	cmp.l	#$e00000,d5
+	bne	rv_st1
+rv_stq:	lea	$8000,sp
+	move.l	a4,8			; restore berr
+.else
 	bset.b	#6,sp_clock		; test and set power-fail bit
 	beq	sp_cold			; yes, cold-boot
 	cmp.l	#memmagic,memvalid.w	; check first magic number
@@ -1465,6 +1497,7 @@ sp_cold:
 	bne	gotmem		; (no)
 	move.l	#1024*1024*14,d0	; ...in which case we cap at 14MB.
 gotmem:	move.l	d0,d5		; d5 is phystop
+.endif
 
 ** end of Sparrow clause; we jump to "clear memory from $400 to..." **
 *	bra	mem_sized
@@ -1830,7 +1863,26 @@ mt_pr:
 
 * not TT: set the fast-RAM system variables to indicate "no fast RAM"
 
+.if RAVEN
+* tt-ram: probe 1mb steps from $01000000 until bus error
+	move.l	8,a4			; save berr
+	lea	rv_ttq(pc),a0
+	move.l	a0,8
+	move.l	#$01000000,d5
+rv_tt1:	move.l	d5,a0
+	tst.l	(a0)			; berr past end
+	add.l	#$100000,d5
+	cmp.l	#$40000000,d5
+	bne	rv_tt1
+rv_ttq:	lea	$8000,sp
+	move.l	a4,8			; restore berr
+	cmp.l	#$01000000,d5
+	bne	rv_tt2
+	moveq	#0,d5			; none
+rv_tt2:	move.l	d5,_ramtop.w
+.else
 	clr.l	_ramtop			; store zero value: no fast RAM
+.endif
 	move.l	#rammagic,_ramvalid.w	; mark as valid
 .endif
 
@@ -1967,7 +2019,7 @@ scuberr:
 	move.l	a0,$8
 	move.l	a1,sp
 
-.if SPARROW
+.if SPARROW & (RAVEN=0)
 *
 * Transfer the sparrow config value to the corresponding bits in VMC (video
 * master control): VVmmrrBf goes into BhvcesVV in VMC.
@@ -2098,7 +2150,7 @@ clrm_1:	move.w	d0,(a0)+		; clobber a word
 	cmp.l	a0,a1			; at end?
 	bne	clrm_1			; (no -- loop for more words)
 
-.if M68030
+.if M68030 & (RAVEN=0)
 *+
 *  [M68030 only]
 *  Initialize the PMMU to implement the cache disable bit.
@@ -2130,6 +2182,13 @@ clrm_1:	move.w	d0,(a0)+		; clobber a word
 *  On Sparrow, this doesn't matter much, because the screen is realloc'ed
 *  after initializing GEMDOS.
 *-
+.if RAVEN
+	move.l	$40000000,a0
+	move.l	$8c(a0),a0			; vga_Addr()
+	jsr	(a0)
+	move.l	d0,_rvscreen
+	move.l	d0,_v_bas_ad.w
+.else
 	move.l	phystop.w,a0		; video_base = phystop - 0x8000
 .if TT
 	sub.l	#$25900,a0		; One TT screen plus $100 bytes.
@@ -2150,6 +2209,7 @@ clrm_2:	move.l	d0,(a0)+		; zero a longword
 	move.l	d0,(a0)+		; zero a longword
 	move.l	d0,(a0)+		; zero a longword
 	dbra	d1,clrm_2		; (loop for more longwords)
+.endif
 
 *+
 *  Initialize all kinds of OS variables
@@ -2191,10 +2251,9 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	move.l	#savend,savptr.w	; register-save pointer for traps 13&14
 	move.l	#_rts,swv_vec.w		; ignore monitor changes for now
 	clr.l	_drvbits.w		; clobber "drive-alive" bits
-* RAVEN
-*.if systype == ram
-*	clr.w	_bootdev.w		; clear bootdev
-*.endif
+.if (systype == ram) & (RAVEN=0)
+	clr.w	_bootdev.w		; clear bootdev
+.endif
 *
 * clear of bootdev backed out 11/2/88 AKP because it prevents tricks
 * like bootable RAMdisks.  The no-change lobby wins this time.
@@ -2205,7 +2264,7 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	move.l	#def_bell,bell_hook.w	; init def bell handler
 	move.l	#def_click,kcl_hook.w	; init def keyclick handler
 
-.if systype == rom
+.if (systype == rom)|RAVEN
 	bsr	copy_header		; kludge OS ROM header
 .endif
 
@@ -2241,6 +2300,19 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	lea	defcookies,a0
 	move.l	a0,_p_cookie.w
 
+.if RAVEN
+	move.l	#"_CPU",(a0)+		; _CPU = 60
+	move.l	#60,(a0)+
+	st	_longframe+1.w
+	move.l	#"_VDO",(a0)+		; _VDO = -1
+	move.l	#-1,(a0)+
+	move.l	#"_MCH",(a0)+		; _MCH = 0x00070000
+	move.l	#$00070000,(a0)+
+	move.l	#"_SND",(a0)+		; _SND = 1
+	move.l	#1,(a0)+
+	move.l	#"RAVN",(a0)+		; RAVN
+	move.l	$40000000,(a0)+
+.else
 *
 * The 68020 user's manual says "unimplemented bits are read as zeroes"
 * for the movec instruction, so I use the freeze bit of the data cache
@@ -2410,6 +2482,7 @@ gotsnd:	move.l	d1,(a0)+		; write sound cookie value
 	move.l	#$01000000+"ATC",(a0)+	; $01 means 1.44MB; ATC means Atari's.
 
 nofdc:
+.endif
 
 *
 * This is the end of the code that relies on d0 holding the value from the 
@@ -2485,6 +2558,24 @@ nofdc:
 
 	move.l	#"_FPU",(a0)+		; always install SOME cookie
 
+.if RAVEN
+	moveq.l	#0,d7
+	dc.l	$4e7a1808		; movec pcr,d1
+	swap	d1
+	cmp.w	#$0431,d1		; LC/EC060: no fpu
+	beq	fpuset
+	swap	d1
+	bclr	#1,d1			; DFP off
+	dc.l	$4e7b1808		; movec d1,pcr
+	clr.l	-(sp)			; null frame
+	clr.l	-(sp)
+	clr.l	-(sp)
+	frestore (sp)
+	lea	12(sp),sp
+	move.l	#$00100000,d7		; 68060 fpu
+fpuset:
+.else
+
 * Frestore a null state to zap that FPU.  This involves catching all the
 * possible exceptions that can cause:
 *
@@ -2519,6 +2610,7 @@ nofpu:
 	move.l	a3,$2c		; restore protocol violation, line-F vectors
 	move.l	a4,$34
 	movem.l	d0-d6,$c0	; restore all other vectors
+.endif
 
 	move.l	d7,(a0)+	; write d7 as _FPU cookie's value
 
@@ -2902,6 +2994,7 @@ DB_STUB = 0
 	jsr	_setscreen
 	lea	12(sp),sp
 
+.if RAVEN=0
 * Initialize the DSP & DSP XBIOS calls
 	jsr	_Dsp_Init(pc)
 
@@ -2934,6 +3027,7 @@ DB_STUB = 0
 	move.w	#5,(sp)			; soundcmd(ADCINPUT, 3)
 	jsr	soundcmd(pc)
 	addq	#4,sp
+.endif
 
 .endif
 
@@ -2974,7 +3068,14 @@ noikbdclk:
 *
 
 .if M68030
+.if RAVEN
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+	move.l	#$a0c08000,d0		; EDC ESB EBC CABC EIC
+.else
 	move.l	#$3111,d0
+.endif
 	movec	d0,cacr
 .endif
 
@@ -2994,6 +3095,7 @@ noikbdclk:
 *
 
 fuji_blit:
+.if RAVEN=0
 
 NO_LINEA_FUJI = 0
 
@@ -3271,6 +3373,7 @@ y91dpi:	pea	(sp)
 	lea	12(sp),sp
 
 .endif
+.endif
 
 *
 * end of icon code
@@ -3458,7 +3561,14 @@ crcdone:
 	add.w	#12,sp
 .endif
 
+.if RAVEN
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+	moveq	#0,d0
+.else
 	move.l	#$0808,d0
+.endif
 	movec	d0,cacr
 norezchg:
 .endif
@@ -3468,7 +3578,9 @@ norezchg:
 ** Reset the SCSI chip before hitting the floppy
 **
 .globl _resetspscsi
+.if RAVEN=0
 	jsr	_resetspscsi
+.endif
 **
 **SPARROW**
 .endif
@@ -3510,10 +3622,19 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 
 	bsr	_dskboot		; attempt to boot from disk
 
-.if systype == rom
+.if (systype == rom)|RAVEN
 	bsr	dmaboot			; attempt to boot from DMA bus
 .endif
+.if RAVEN
+	* use own stack. reset-resident virtual cart pexecs stuff.
+	* and clobbers parent stack frame otherwise.
+	move.l	sp,_rvpkgsp
+	lea	_rvpkgstk+1024,sp
+.endif
 	bsr	findpackages		; find RAM packages
+.if RAVEN
+	move.l	_rvpkgsp,sp
+.endif
 	tst.w	_cmdload		; load shell from disk?
 	beq	st_1			; (no -- execute GEM in ROM)
 
@@ -3526,7 +3647,7 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 *
 *-
 	bsr	_auto			; do auto-exec
-.if systype == rom
+.if (systype == rom)|RAVEN
 	move.l	#ostext,_sysbase	; -> base of OS again
 .endif
 	pea	nullenv(pc)		; null enviroment string
@@ -3550,7 +3671,7 @@ st_1:	bsr	_auto			; do auto-exec
 .if STPAD
 	bsr	_autop			; do drive P's auto folder
 .endif
-.if systype == rom
+.if (systype == rom)|RAVEN
 	move.l	#ostext,_sysbase	; -> base of OS again
 .endif
 
@@ -3627,12 +3748,18 @@ sizeikbd	equ	*-ikbreset-1
 *
 
 clrcache:
+.if RAVEN
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+.else
 	move.w	sr,-(sp)		; save IPL
 	or.w	#$0700,sr		; go to IPL 7
 	movec	cacr,d0			; get cacr
 	or.l	#$808,d0		; set "clear" bits of both caches
 	movec	d0,cacr			; put cacr back
 	move.w	(sp)+,sr		; restore IPL and 
+.endif
 	rts				; return.
 
 *
@@ -3800,7 +3927,7 @@ _dskboot:
 dskb1:	rts				; return status
 
 
-.if systype == rom
+.if (systype == rom)|RAVEN
 
 *+
 *  dmaboot - attempt to boot from a device on the DMA bus
@@ -3935,6 +4062,7 @@ DMAB_RETRIES	equ	2		; try each device twice total
 EIGHTY_SECONDS	equ	200*80		; eighty seconds at 200Hz
 
 dmaboot:
+.if RAVEN=0
 	move.l	#200,d5			; ticks per second
 .if (TT|SPARROW)
 	moveq	#0,d4
@@ -4122,6 +4250,7 @@ dmab_todone:
 	move.l	#$00030002,(sp)
 	trap	#$d			; Bconout(2,'K'); (clear to eol)
 	addq.l	#6,sp
+.endif
 
 dmab_skip:
 
@@ -4235,7 +4364,11 @@ dmafail:
 boot_dev_tab:	dc.b	8,9,$a,$b,$c,$d,$e,$f,0,1,2,3,4,5,6,7,$ff
 .else
 .if SPARROW
+.if RAVEN
+boot_dev_tab:	dc.b	$10,$ff
+.else
 boot_dev_tab:	dc.b	$10,8,9,$a,$b,$c,$d,$e,$f,$ff
+.endif
 .else
 boot_dev_tab:	dc.b	$10,$11,0,1,2,3,4,5,6,7,$ff
 .endif
@@ -4596,7 +4729,10 @@ swmon3:
 					; (harmless on ST)
 
 *------ Floppy drive-select timeout:
-vbl5:	bsr	_flopvbl		; (no args)
+vbl5:
+.if RAVEN=0
+	bsr	_flopvbl		; (no args)
+.endif
 
 *--- monitor screen dump flag
 vbl12:	tst.w	_prtcnt.w		; printscreen active?
@@ -4922,6 +5058,18 @@ _get_mpb:
 	move.l	4(sp),a0		; a0 -> MPB
 	lea	themd.w,a1		; a1 -> MD
 
+.if RAVEN
+* tt-ram md taken from bottom of st-ram (no room in os bss)
+	sub.l	a2,a2
+	cmp.l	#rammagic,_ramvalid.w
+	bne	rv_mpb1
+	cmp.l	#$01000000,_ramtop.w
+	bls	rv_mpb1
+	move.l	_membot.w,a2
+	add.l	#16,_membot.w
+rv_mpb1:
+.endif
+
 *--- initialize MPB:
 	move.l	a1,(a0)			; mp_mfl = &themd;
 	clr.l	4(a0)			; mp_mal = NULL;
@@ -4951,6 +5099,18 @@ _get_mpb:
 	move.l	d0,8(a2)		; ttmd.m_length = (length)
 	clr.l	$c(a2)			; ttmd.m_rover (not used any more)
 nottram:
+.endif
+.if RAVEN
+	move.l	a2,d0
+	beq	rv_mpb2
+	move.l	a2,(a1)			; themd.m_link = ttmd
+	clr.l	(a2)			; m_link
+	move.l	#$01000001,4(a2)	; m_start, odd = alt ram
+	move.l	_ramtop.w,d0
+	sub.l	#$01000000,d0
+	move.l	d0,8(a2)		; m_length
+	clr.l	$c(a2)			; m_own
+rv_mpb2:
 .endif
 	rts
 
@@ -4994,6 +5154,10 @@ _tickcal:
 *
 *-
 _physbase:
+.if RAVEN
+	move.l	_rvscreen,d0
+	rts
+.else
 	moveq	#0,d0			; cleanup pointer-to-be
 	move.b	dbaseh,d0		; load and shift bits 16..23
 	lsl.w	#8,d0
@@ -5004,6 +5168,7 @@ _physbase:
  	move.b	dbasell,d0		; load low byte when non-ST
 phydone:
 	rts				; return pointer in d0
+.endif
 
 
 *+
@@ -5914,7 +6079,7 @@ clkswtch:
 	move.l	a4,a3			; a3 -> ikbd handler
 clks1:	jmp	(a3)			; jump to handler
 
-.if systype == rom
+.if (systype == rom)|RAVEN
 *----------------
 *
 *  Make copy of ROM header
@@ -5991,7 +6156,7 @@ Blitmode:
 	bmi	Bmd_1			; (don't set if mode is negative)
 	and.w	d5,d0			; force to soft mode if no chip
 	or.w	d4,d0			; replace installed status
-.if SPARROW
+.if SPARROW & (RAVEN=0)
 	bset	#0,d0			; sparrow: force hard blit!
 .endif
 	jsr	_SETBLT			; set blit mode
@@ -6015,6 +6180,9 @@ Bmd_1:	move.w	d3,d0			; return "old" blit mode
 BLASTER	equ	$ffff8a00
 
 _TEST_BLT:
+.if RAVEN
+	moveq	#0,d0
+.else
 	move.w	sr,d1			;  save IPL
 	move.w	#0,d0			;  D0 = 0, assume no chip
 	clr.l	a0			;  A0 -> zero
@@ -6030,6 +6198,7 @@ TB_e:	move.l	a1,8(a0)		; restore original bus error vector
 	move.w	d1,sr			; restore IPL
 
 	move.l	a2,sp			;  restore SP
+.endif
 	rts				;  and return
 
 *
@@ -6977,6 +7146,12 @@ trp14tab:
  .globl	_DspBlkWords,		_DspBlkBytes,		_DspHStat
  .globl	_DspSetVectors,		_DspMultBlocks
 
+ .globl locksnd,unlocksnd,soundcmd,setbuffer
+ .globl setmode,settrack,setmontrack,setinterrupt
+ .globl buffoper,dsptristate,gpio,devconnect
+ .globl sndstatus,buffptr
+
+.if RAVEN=0
 	dc.l 	_DspDoBlock			; 96
 	dc.l	_DspBlkHandShake	; 97
 	dc.l	_DspBlkUnpacked		; 98
@@ -7012,11 +7187,6 @@ trp14tab:
 
 * 128-151: Sparrow sound calls from spsound.o
 
- .globl locksnd,unlocksnd,soundcmd,setbuffer
- .globl setmode,settrack,setmontrack,setinterrupt
- .globl buffoper,dsptristate,gpio,devconnect
- .globl sndstatus,buffptr
-
 	dc.l	locksnd			; 128 Open a sound channel
 	dc.l	unlocksnd		; 129 Close a sound channel.
 	dc.l	soundcmd		; 130 Perform a sound functions.
@@ -7031,6 +7201,16 @@ trp14tab:
 	dc.l	devconnect		; 139 connects src to dst devices.
 	dc.l	sndstatus		; 140 Get current sound status.
 	dc.l	buffptr			; 141 Get current buffer offsets.
+.else
+* 96-127
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+* 128-141
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+	dc.l	unimpl,unimpl,unimpl,unimpl,unimpl,unimpl
+.endif
 	dc.l	unimpl			; 142 [reserved]
 	dc.l	unimpl			; 143 [reserved]
 * 144

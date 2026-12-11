@@ -335,11 +335,15 @@ dskinit()
 	for (i = curflop = nflops = 0; i < 2; ++i)
 	{
 	    diskmode[i] = SAFE;
+#if RAVEN
+	    flopok[i] = -1;
+#else
 	    if ((flopok[i] = flopini(0L, 0L, i, 0, 0, 0)) == 0)
 	    {
 		++nflops;
 		drvbits |= 3;
 	    }
+#endif
 	}
 }
 

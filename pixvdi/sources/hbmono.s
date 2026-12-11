@@ -222,7 +222,7 @@ char1st:
 
 	dbra	d2,mchar_loop	;10/14 do next character
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d0			; d2 <- cache control register
 	bset.l	#11,d0			; set "Clr DATA Cache" bit

@@ -507,6 +507,11 @@ noflop:
 *		NE, the read failed (on some sector).
 *-
 _floprd:
+.if RAVEN
+	moveq	#e_nready,d0
+	rts
+.endif
+
 .if STPAD
 	bsr	fdcprobe
 	beq	noflop1			; no floppies!
@@ -624,6 +629,11 @@ eb1:	move.w	d1,curr_err.w		; set current error number & return
 *		NE, the write failed (on some sector).
 *-
 _flopwr:
+.if RAVEN
+	moveq	#e_nready,d0
+	rts
+.endif
+
 .if STPAD
 	bsr	fdcprobe
 	beq	noflop1			; no floppies!
@@ -748,6 +758,11 @@ fwr5:	subq.w	#1,retrycnt.w		; decrement retry count
 *-
 
 _flopfmt:
+.if RAVEN
+	moveq	#e_nready,d0
+	rts
+.endif
+
 	cmp.l	#$87654321,$16(sp)	; check for magic# on stack
 	bne	flopfail		; no magic, so we just saved the world
 .if STPAD
@@ -1030,6 +1045,11 @@ wmult:	move.b	d0,(a2)+		; record byte in proto buffer
 *
 *-
 _flopver:
+.if RAVEN
+	moveq	#e_nready,d0
+	rts
+.endif
+
 .if STPAD
 	bsr	fdcprobe
 	beq	noflop1			; no floppies!

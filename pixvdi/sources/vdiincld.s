@@ -17,5 +17,9 @@
 *+
 * This is an include file for other .s files.
 *-
-P68030		equ	0	; @check@ set to 0 if we are on a 68030 (else 1)
+.if RAVEN
+CPU		equ	60	; 0, 30, 40, 60
+.else
+CPU		equ	30
+.endif
 PAL4096		equ	0	; @check@ set to 0 if st mode has a pal of 4096

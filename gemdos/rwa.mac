@@ -362,6 +362,16 @@ _gouser:
 	move.l	$68(a5),d0
 	bra	__gouser
 
+.if RAVEN
+* 060 push/invalidate caches
+	.globl	_cpushall
+_cpushall:
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+	rts
+.endif
+
 *+
 *  GEMDOS Super(), function 0x20, handler
 *  Get/Set/Inquire supervisor mode

@@ -217,10 +217,9 @@ xbios_check:	move.l	USP,a0			; a0 -> USP
 		btst.b	#5,(sp)			; should we use USP or SSP ?
 		beq	user_stack		; use USP if not super mode
 		movea.l	sp,a0			; a0 -> SSP
-.ifeq P68030
+.if CPU>=10
 		addq.w	#8,a0			; a0 -> funct #
-.endc
-.ifne P68030
+.else
 		addq.w	#6,a0			; a0 -> funct #
 .endc
 
@@ -260,14 +259,13 @@ SS0:		move.w	12(a0),-(sp)		; pass optional argument
 		move.l	6(a0),-(sp)		; pass physical adr
 		move.l	2(a0),-(sp)		; pass logical adr
 		move.w	(a0),-(sp)		; pass function #
-.ifeq P68030
+.if CPU>=10
 		move.w	#0,-(sp)		; vector offset
 .endc
 		move.l	#SSComeback,-(sp)	; put return value for rte
-.ifeq P68030
+.if CPU>=10
 		move.w	20(sp),-(sp)		; push old sr
-.endc
-.ifne P68030
+.else
 		move.w	18(sp),-(sp)		; push old sr
 .endc
 		ori.w	#$2000,(sp)		; remain in super mode on rte
@@ -275,10 +273,9 @@ SS0:		move.w	12(a0),-(sp)		; pass optional argument
 		jmp	(a0)
 
 SSComeback:
-.ifeq P68030
+.if CPU>=10
 		add.w	#14,sp			; cleanup stack
-.endc
-.ifne P68030
+.else
 		add.w	#12,sp			; cleanup stack
 .endc
 		movem.l	a3-a6/d3-d7,-(sp)	; save registers

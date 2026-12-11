@@ -15,6 +15,10 @@ else
 R=-D=REALTIME=0
 endif
 
+ifndef RAVEN
+RAVEN=1
+endif
+
 # Rules
 # =======================================================================
 
@@ -24,7 +28,7 @@ endif
 # Assembler rules
 # -----------------------------------------------------------------------
 AS=pasm
-ASFLAGS=-ub2 $R #-b for pasm
+ASFLAGS=-ub2 $R -D=RAVEN=$(RAVEN) #-b for pasm
 .mac.o:
 	$(AS) $(ASFLAGS) -o=$@ $<
 .gas.og:
@@ -35,7 +39,7 @@ ASFLAGS=-ub2 $R #-b for pasm
 
 # Lattice rules
 # -----------------------------------------------------------------------
-CDEF=$(DBFLAG)
+CDEF=$(DBFLAG) -DRAVEN=$(RAVEN)
 CERR=-j135i
 #135: Assignment to shorter data type (precision may be lost)
 # -w: short ints

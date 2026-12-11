@@ -15,6 +15,9 @@
 
 # Look at the `default:' target, or type 'make' for usage information.
 
+ifndef RAVEN
+RAVEN=1
+endif
 
 # Country codes
 # -----------------------------------------------------------------------
@@ -125,9 +128,10 @@ endif
 # Finally, set assembler and compiler flags from the above
 # -----------------------------------------------------------------------
 ASFLAGS = -S38 -D=country=$(CNUM) -D=systype=$(RAM) \
-	-D=TT=$(MTT) -D=SPARROW=$(MSP) -D=STPAD=$(MPD)
+	-D=TT=$(MTT) -D=SPARROW=$(MSP) -D=STPAD=$(MPD) \
+	-D=RAVEN=$(RAVEN)
 
-CDEF = -DUSE_DISK_CHANGE=$(DCHANGE)
+CDEF = -DUSE_DISK_CHANGE=$(DCHANGE) -DRAVEN=$(RAVEN)
 CERR = -cw -j100i
 COPT = -d2 -O -hd3 -ha3 -z2 -v
 CMOD = -w -b0 -bn
@@ -184,9 +188,9 @@ allbios.$R$M$C:	startup.$R$M dmaread.o$M clock.o$M \
 
 # Compiler dependent objects
 vtg.o: vtg.c
-	lcc -c -D_BIOS=1 -DSPARROW=$(MSP) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
+	lcc -c -D_BIOS=1 -DSPARROW=$(MSP) -DRAVEN=$(RAVEN) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
 vdivtg.o: vtg.c
-	lcc -c -DSPARROW=$(MSP) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
+	lcc -c -DSPARROW=$(MSP) -DRAVEN=$(RAVEN) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
 
 #
 # Independent objects

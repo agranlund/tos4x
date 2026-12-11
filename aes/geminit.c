@@ -710,6 +710,11 @@ pred_dinf()
 	gl_vdo = 0x0L;
 				/* _VDO */		/* 7/17/92 */
 	getcookie( 0x5F56444FL, &gl_vdo );
+#if RAVEN
+	/* aes keeps falcon codepath despite cookie value */
+	if ( gl_vdo == -1L )
+	  gl_vdo = 0x00030000L;
+#endif
 
 	
 	g_autoboot[0] = 0;
@@ -795,8 +800,10 @@ p_1:
 		{
 		  scan_2( temp+11, &cache );	/* fixed 6/26/90 Mui	*/
 						/* fixed 7/17/92	*/
+#if !RAVEN
 		  if ( cache & 2 )
 		    set_cache( CACHE_ON );
+#endif
 		}
 		else
 		{	/* turn on the bit ?		*/

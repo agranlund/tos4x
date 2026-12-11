@@ -45,6 +45,7 @@ start:
 	ble	nomem
 	add.l	d7,d0
 	sub.l	imgsize,d0
+	sub.l	#16,d0
 	and.w	#-4,d0
 	move.l	d0,place
 ; must be above os_beg + size - 34
@@ -88,14 +89,17 @@ gocache:
 	blt	gostart
 	cmp.l	#40,d1
 	blt	go030
+	nop
 	dc.w	$f4f8			; cpusha bc
-	moveq	#0,d0
-	bra	gocacr
+	nop
+	bra	gostart
 go030:
 	move.l	#$0808,d0
-gocacr:
 	dc.w	$4e7b,$0002		; movec d0,cacr
 gostart:
+.if RAVEN
+	clr.w	$59e.w			; _longframe = 0, else tos does cold reset
+.endif
 	move.l	place,a0
 	jmp	(a0)
 

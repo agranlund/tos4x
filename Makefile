@@ -4,6 +4,7 @@ TOOLS    ?= tools/atari
 LST      ?= tools/tos404.lst
 OUT      ?= out
 CC       ?= cc
+RAVEN    ?= 1
 
 W       := $(abspath $(OUT))/root
 LOG     := $(abspath $(OUT))/log
@@ -20,9 +21,12 @@ PATH_PC := C:\LC\BIN;C:\PUREC;C:\SLAV;C:\BIN;C:\UTIL
 # $(call stage,part,srcdir): a fresh copy of srcdir as $(W)/part
 stage = rm -rf $(W)/$(1) && cp -R $(2) $(W)/$(1) && find $(W)/$(1) -type f -exec touch -t 199301010000 {} +
 
+# RAVEN=x after a leading -f file (Lattice make wants options first)
+makeargs = $(if $(filter -f,$(firstword $(1))),$(wordlist 1,2,$(1)) RAVEN=$(RAVEN) $(wordlist 3,99,$(1)),RAVEN=$(RAVEN) $(1))
+
 # $(call tosmake,dir,PATH,MACPATH,make args,log): Lattice MAKE.TTP in $(W)/dir
 tosmake = @echo '  $(1): make $(4)'; (cd $(W)/$(1) && $(TOSRUN) -e 'PATH=$(2)' -e 'INCLUDE=C:\LC\INCLUDE' -e 'MACPATH=$(3)' \
-	$(W)/lc/bin/MAKE.TTP $(4) </dev/null) >>$(LOG)/$(5).log 2>&1 || { tail -30 $(LOG)/$(5).log; exit 1; }
+	$(W)/lc/bin/MAKE.TTP $(call makeargs,$(4)) </dev/null) >>$(LOG)/$(5).log 2>&1 || { tail -30 $(LOG)/$(5).log; exit 1; }
 
 # $(call run,dir,input,prog,log): prog with input on stdin
 run = @echo '  $(1): $(notdir $(3))'; (cd $(W)/$(1) && printf '$(2)' | $(TOSRUN) $(3)) >>$(LOG)/$(4).log 2>&1 || { tail -30 $(LOG)/$(4).log; exit 1; }
@@ -33,7 +37,7 @@ ifile = "$$(find $(W)/$(1) -maxdepth 1 -iname '$(2)' | head -1)"
 srcs = $(shell find $(1) -type f)
 
 .PHONY: all check clean
-all: $(OUT)/tos.img $(OUT)/tosram.img $(OUT)/tosram.prg
+all: $(OUT)/tos.img $(OUT)/tosram.img $(OUT)/tosram.prg $(OUT)/tosrom.prg
 
 # ------------------------------------------------------------
 # host tools
@@ -193,6 +197,11 @@ $(OUT)/tosram.img: $(OUT)/ramtos.addr $(ROMIMG)
 $(OUT)/tosram.prg: $(OUT)/tosram.img $(PRGIMG)
 	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,loader.prg,ramtos)
 	$(PRGIMG) $(call ifile,ramtos,loader.prg) $< $@
+
+# rom image in tt-ram, mapped at $e00000 (raven)
+$(OUT)/tosrom.prg: $(OUT)/tos.img $(OUT)/ramtos.addr $(PRGIMG)
+	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,romload.prg,ramtos)
+	$(PRGIMG) $(call ifile,ramtos,romload.prg) $< $@
 
 check: all
 	sh tools/check.sh $(LST) $(W)

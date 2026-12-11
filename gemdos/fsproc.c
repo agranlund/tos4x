@@ -435,6 +435,9 @@ char *v;		/* enviroment string (0, 3, 5, 7) */
 		    return(rc);
 		}
 		xclose(fh);
+#if RAVEN
+		cpushall();		/* 060 copyback, push relocated text */
+#endif
 	}
 
 	if ((mode == 0) || (mode == 4) || (mode == 6)) {
@@ -487,6 +490,11 @@ char *v;		/* enviroment string (0, 3, 5, 7) */
 	    }
 
 	    run = pdp;
+
+#if RAVEN
+	    if (mode != 0)
+		cpushall();		/* 060 copyback */
+#endif
 
 	    gouser();
 	}

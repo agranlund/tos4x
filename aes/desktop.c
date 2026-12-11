@@ -382,6 +382,10 @@ m_2:	  desknoerr();
 					/* check desktop file	*/	
 	put_keys();			/* set up the key menu	*/
 
+#if RAVEN
+	menu_addr[VIDITEM].ob_state |= DISABLED;
+#endif
+
 	wind_update( TRUE );
 	menu_bar( menu_addr, TRUE );	/* show the menu	*/
 

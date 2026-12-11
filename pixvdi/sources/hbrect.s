@@ -200,7 +200,7 @@ s1b_cont:
 	addq.l	#2,a1			; a1 -> next plane
 	dbra	d6,s1b_loop
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d6			; d2 <- cache control register
 	bset.l	#11,d6			; set "Clr DATA Cache" bit
@@ -256,7 +256,7 @@ smb_cont:
 	addq.l	#2,a1			; a1 -> next dst plane
 	dbra	d6,smb_loop
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d6			; d2 <- cache control register
 	bset.l	#11,d6			; set "Clr DATA Cache" bit
@@ -327,7 +327,7 @@ sd2_cont:
 	addq.l	#2,a1			 ; a1 -> next plane
 	dbra	d6,sd1_loop		 ; do next plane
 
-.ifeq	P68030
+.if	CPU=30
 
 	movec.l	cacr,d6			; d2 <- cache control register
 	bset.l	#11,d6			; set "Clr DATA Cache" bit

@@ -49,6 +49,13 @@
 		xdef	 concat
 		xdef	 fline
 		xdef	 pixfrag
+.if	CPU>=40
+		xdef	 cfl2
+		xdef	 cfl3
+		xref	 fringe0
+		xref	 innerLoop
+		xref	 fringe1
+.endc
 
 
 *		tables referenced from gsxasm2.s
@@ -713,7 +720,7 @@ wm_tbl:		dc.w	wm0y_nxt-*
 *-
 pixfrag:
 
-.ifeq	P68030
+.if	CPU=30
 		movec.l	cacr,d2			; d2 <- cache control register
 		bset.l	#3,d2			; set "Clr Instr Cache" bit
 		movec.l	d2,cacr			; clear the instruction cache
@@ -731,14 +738,62 @@ pf_and:		move.w	d0,(a0)+		; load: and.w d0,(a5)+ SET BIT
 		dbra	d3,pf_loop
 
 		move.w	a1,(a0)+		; load: jmp (a3) RETURN THREAD
+.if	CPU>=40
+		bra	pf_flush
+.else
 		rts
+.endc
 
 pf_or:		move.w	d1,(a0)+		; load: or.w d1,(a5)+ CLEAR BIT
 		dbra	d3,pf_loop
 
 		move.w	a1,(a0)+		; load: jmp (a3) RETURN THREAD
-
+.if	CPU>=40
+pf_flush:	move.l	a0,a1			; flush a2..a0
+		move.l	a2,a0
+		bra	cflush
+.else
 		rts
+.endc
+
+
+.if	CPU>=40
+*+
+* push generated code to memory, invalidate it in both caches
+* in:	a0	start
+*	a1	end
+* munged: a0
+*-
+cflush:		move.l	d0,-(sp)
+		move.l	a0,d0
+		and.w	#$fff0,d0
+		move.l	d0,a0
+cfl_l:		dc.w	$f4e8			; cpushl bc,(a0)
+		lea	16(a0),a0
+		cmp.l	a1,a0
+		bcs	cfl_l
+		move.l	(sp)+,d0
+		rts
+
+*+
+* sbsc* compiled blit: fringe0..(a3), innerLoop..(a4), fringe1..(a5)
+* (aN) is the final jmp word
+*-
+cfl3:		movem.l	a0-a1,-(sp)
+		lea	fringe1,a0
+		lea	2(a5),a1
+		bsr	cflush
+		bra	cfl
+cfl2:		movem.l	a0-a1,-(sp)
+cfl:		lea	fringe0,a0
+		lea	2(a3),a1
+		bsr	cflush
+		lea	innerLoop,a0
+		lea	2(a4),a1
+		bsr	cflush
+		movem.l	(sp)+,a0-a1
+		rts
+.endc
 
 *	     Table of Instructions.
 

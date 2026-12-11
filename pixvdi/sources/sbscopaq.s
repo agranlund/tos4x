@@ -16,6 +16,8 @@
 * 
 *******************************************************************************
 
+.include	"vdiincld.s"
+
 		;
 		; Entry routines for opaque byte aligned blits
 		; (screen format)
@@ -41,6 +43,10 @@
 		.globl	fringe0
 		.globl	innerLoop
 		.globl	fringe1
+.if	CPU>=40
+		.globl	cfl2
+		.globl	cfl3
+.endc
 
 
 		;
@@ -260,6 +266,9 @@ opriCodeFLoop:	move.b	(a2)+,(a4)+
 
 		move.w	#%0100111011010010,(a3)	; (a3) <- "jmp (a2)" instruct
 		move.w	#%0100111011010010,(a4)	; (a4) <- "jmp (a2)" instruct
+.if	CPU>=40
+		jsr	cfl2
+.endc
 		exg	d4,a3			; restore a3
 		exg	d5,a4			; restore a4
 		bra	pos_row			; start the blit
@@ -320,6 +329,9 @@ onriCodeFLoop:	move.b	(a2)+,(a4)+
 
 		move.w	#%0100111011010010,(a3)	; (a3) <- "jmp (a2)" instruct
 		move.w	#%0100111011010010,(a4)	; (a4) <- "jmp (a2)" instruct
+.if	CPU>=40
+		jsr	cfl2
+.endc
 		exg	d4,a3			; restore a3
 		exg	d5,a4			; restore a4
 
@@ -458,6 +470,9 @@ sropf1CodeLoop:	move.b	(a2)+,(a5)+
 		move.w	#%0100111011010011,(a3)	; (a3) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a4)	; (a4) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a5)	; (a5) <- "jmp (a3)" instruct
+.if	CPU>=40
+		jsr	cfl3
+.endc
 
 		movem.l	(sp)+,d2/a0/a2/a4/a5	; restore registers
 		bra	oSrPentry
@@ -582,6 +597,9 @@ slopf1CodeLoop:	move.b	(a2)+,(a5)+
 		move.w	#%0100111011010011,(a3)	; (a3) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a4)	; (a4) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a5)	; (a5) <- "jmp (a3)" instruct
+.if	CPU>=40
+		jsr	cfl3
+.endc
 
 		movem.l	(sp)+,d2/a0/a2/a4/a5	; restore registers
 		add.w	d4,a4			; udjust for shift left case
@@ -712,6 +730,9 @@ sronf1CodeLoop:	move.b	(a2)+,(a5)+
 		move.w	#%0100111011010011,(a3)	; (a3) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a4)	; (a4) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a5)	; (a5) <- "jmp (a3)" instruct
+.if	CPU>=40
+		jsr	cfl3
+.endc
 
 		movem.l	(sp)+,d2/a0/a2/a4/a5	; restore registers
 		add.w	d4,a4			; udjust for shift left case
@@ -843,6 +864,9 @@ slonf1CodeLoop:	move.b	(a2)+,(a5)+
 		move.w	#%0100111011010011,(a3)	; (a3) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a4)	; (a4) <- "jmp (a3)" instruct
 		move.w	#%0100111011010011,(a5)	; (a5) <- "jmp (a3)" instruct
+.if	CPU>=40
+		jsr	cfl3
+.endc
 
 		movem.l	(sp)+,d2/a0/a2/a4/a5	; restore registers
 		bra	oSlNentry

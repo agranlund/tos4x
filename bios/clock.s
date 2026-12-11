@@ -928,6 +928,7 @@ REGD	equ	$d
 *
 
 _iclock:
+.if RAVEN=0
 	bsr	clktest		; chip present?
 	bcs.b	iclkfail	; missing; give up.
 
@@ -944,6 +945,7 @@ _iclock:
 	move.l	#%00010010110010000000000000000000,-(sp)
 	bsr	_setclock
 	addq	#4,sp
+.endif
 
 timeok:
 	bsr	_getclock
@@ -968,6 +970,40 @@ iclkfail:
 *
 
 _getclock:
+.if RAVEN
+	subq.l	#8,sp
+	move.l	sp,a0
+	moveq	#0,d0
+	moveq	#7,d1
+	bsr	rvread
+	moveq	#0,d0
+	move.b	0(sp),d1
+	and.b	#$7f,d1		; strip ch
+	bsr	bcd2bin
+	lsr.b	#1,d1
+	bfins	d1,d0{27:5}
+	move.b	1(sp),d1
+	and.b	#$7f,d1
+	bsr	bcd2bin
+	bfins	d1,d0{21:6}
+	move.b	2(sp),d1
+	and.b	#$3f,d1		; 24h
+	bsr	bcd2bin
+	bfins	d1,d0{16:5}
+	move.b	4(sp),d1
+	and.b	#$3f,d1
+	bsr	bcd2bin
+	bfins	d1,d0{11:5}
+	move.b	5(sp),d1
+	and.b	#$1f,d1
+	bsr	bcd2bin
+	bfins	d1,d0{7:4}
+	move.b	6(sp),d1
+	bsr	bcd2bin
+	sub.b	#12,d1		; 1968 -> 1980
+	bfins	d1,d0{0:7}
+	addq.l	#8,sp
+.else
 	bsr	clktest
 	bcs	iclkfail	; use a handy error return (above)
 	move.b	#REGD,RTCA
@@ -1011,6 +1047,7 @@ gwait:*	move.w	d2,sr		; allow interrupts
 	sub.b	#12,d1		; subtract 12 for yr since 1980, not 1968
 	bfins	d1,d0{0:7}
 	move.w	d2,sr		; restore original IPL
+.endif
 
 	move.w	sr,d2		; no ints while writing date & time
 	or.w	#$0700,sr
@@ -1042,6 +1079,40 @@ gclfail:
 *
 
 _setclock:
+.if RAVEN
+	move.l	4(sp),d0
+	subq.l	#8,sp
+	bfextu	d0{27:5},d1
+	add.b	d1,d1
+	bsr	bin2bcd
+	move.b	d1,0(sp)	; ch = 0
+	bfextu	d0{21:6},d1
+	bsr	bin2bcd
+	move.b	d1,1(sp)
+	bfextu	d0{16:5},d1
+	bsr	bin2bcd
+	move.b	d1,2(sp)	; 24h
+	bfextu	d0{11:5},d1
+	bsr	bin2bcd
+	move.b	d1,4(sp)
+	bfextu	d0{7:4},d1
+	bsr	bin2bcd
+	move.b	d1,5(sp)
+	bfextu	d0{0:7},d1
+	add.b	#12,d1		; 1980 -> 1968
+	bsr	bin2bcd
+	move.b	d1,6(sp)
+	move.l	sp,a0		; sec-hour
+	moveq	#0,d0
+	moveq	#3,d1
+	bsr	rvwrite
+	lea	4(sp),a0	; date-year, dow untouched
+	moveq	#4,d0
+	moveq	#3,d1
+	bsr	rvwrite
+	addq.l	#8,sp
+	rts
+.else
 	bsr	clktest
 	bcs	iclkfail	; use a handy error return (above)
 	move.l	4(sp),d0
@@ -1082,6 +1153,7 @@ _setclock:
 	move.b	#REGB,RTCA
 	move.b	#%00001110,RTCD	; clear SET, leave others
 	rts
+.endif
 
 *
 * probe for the clock chip.  Returns CS if the chip is missing, cc if found.
@@ -1103,6 +1175,60 @@ berr:	move.l	a0,sp		; restore SP after bus error
 	move.l	a1,$8		; restore bus error vector
 	or	#1,ccr		; set carry bit
 	rts			; and return
+
+.if RAVEN
+* ds1307 via raven bios
+*   raw 0-6     sec min hour dow date month year (bcd, year since 1968)
+*   raw 8-29    nvram 0-21
+*   raw 30-31   ~sum, sum
+
+RVBIOS	equ	$40000000	; -> raven exports
+RVRTCRD	equ	$40			; rtc_Read(addr,buf,size)
+RVRTCWR	equ	$44			; rtc_Write(addr,buf,size)
+RVNVRAW	equ	8			; raw nvram start
+RVNVUSR	equ	22			; user bytes
+RVNVSIZ	equ	24			; user + checksum
+
+* d0 = raw addr, a0 = buf, d1 = size. uses d0-d1/a0-a1
+rvwrite:
+	move.l	#RVRTCWR,-(sp)
+	bra	rvcall
+rvread:	move.l	#RVRTCRD,-(sp)
+rvcall:	move.w	sr,-(sp)
+	or.w	#$0700,sr
+	move.l	d1,-(sp)
+	move.l	a0,-(sp)
+	move.l	d0,-(sp)
+	move.l	RVBIOS,a0
+	add.l	14(sp),a0
+	move.l	(a0),a0
+	jsr	(a0)
+	lea	12(sp),sp
+	move.w	(sp)+,sr
+	addq.l	#4,sp
+	rts
+
+* d1.b bcd -> d1.l binary. uses d2
+bcd2bin:
+	and.l	#$ff,d1
+	move.l	d1,d2
+	lsr.b	#4,d2
+	mulu	#10,d2
+	and.b	#$0f,d1
+	add.w	d2,d1
+	rts
+
+* d1.b binary -> d1.b bcd. uses d2
+bin2bcd:
+	and.l	#$ff,d1
+	divu	#10,d1
+	move.l	d1,d2
+	swap	d2
+	lsl.b	#4,d1
+	or.b	d2,d1
+	rts
+
+.endif
 
 *
 * stub out waketime
@@ -1162,6 +1288,88 @@ waketime: ds.l	1
 .globl NVMaccess
 
 NVMaccess:
+.if RAVEN
+* NVMaccess(op,start,count,buf) on a 24 byte image of raw 8-31
+	link	a6,#-RVNVSIZ
+	lea	-RVNVSIZ(a6),a0
+	moveq	#RVNVRAW,d0
+	moveq	#RVNVSIZ,d1
+	bsr	rvread
+	moveq	#-5,d0		; EBADRQ
+	move.w	8(a6),d1	; op
+	cmp.w	#2,d1
+	beq	rvn_init
+	bhi	rvn_done
+	move.w	10(a6),d1	; start
+	cmp.w	#RVNVUSR,d1
+	bhs	rvn_done
+	move.w	12(a6),d2	; count
+	bmi	rvn_done
+	add.w	d1,d2
+	cmp.w	#RVNVUSR,d2
+	bhi	rvn_done
+	bsr	rvn_ck
+	moveq	#-12,d0		; EGENRL
+	cmp.b	1(a0),d2
+	bne	rvn_1
+	not.b	d2
+	cmp.b	(a0),d2
+	bne	rvn_1
+	moveq	#0,d0
+rvn_1:	lea	-RVNVSIZ(a6),a0
+	add.w	10(a6),a0	; image + start
+	move.l	14(a6),a1	; buf
+	move.w	12(a6),d1	; count
+	tst.w	8(a6)
+	bne	rvn_wr
+	bra	rvn_rde		; read: copy even if checksum is bad
+rvn_rdl:
+	move.b	(a0)+,(a1)+
+rvn_rde:
+	dbra	d1,rvn_rdl
+	bra	rvn_done
+rvn_wr:	tst.w	d0
+	bne	rvn_done
+	bra	rvn_wre
+rvn_wrl:
+	move.b	(a1)+,(a0)+
+rvn_wre:
+	dbra	d1,rvn_wrl
+	bsr	rvn_ck
+	move.b	d2,1(a0)	; sum
+	not.b	d2
+	move.b	d2,(a0)		; ~sum
+	bsr	rvn_put
+	moveq	#0,d0
+rvn_done:
+	unlk	a6
+	rts
+
+* d2.b = sum of user bytes, a0 -> checksum
+rvn_ck:	lea	-RVNVSIZ(a6),a0
+	moveq	#0,d2
+	moveq	#RVNVUSR-1,d1
+rvn_ckl:
+	add.b	(a0)+,d2
+	dbra	d1,rvn_ckl
+	rts
+
+rvn_put:
+	lea	-RVNVSIZ(a6),a0
+	moveq	#RVNVRAW,d0
+	moveq	#RVNVSIZ,d1
+	bra	rvwrite
+
+rvn_init:
+	lea	-RVNVSIZ(a6),a0
+	moveq	#RVNVUSR-1,d1
+rvn_il:	clr.b	(a0)+
+	dbra	d1,rvn_il
+	st	(a0)+		; ~sum
+	clr.b	(a0)		; sum
+	bsr	rvn_put
+	unlk	a6
+.else
 	moveq	#-5,d0		; pre-load EBADRQ return code
 	move.w	4(sp),d1	; get opcode
 	beq	nvmread		; 0 is read
@@ -1220,6 +1428,7 @@ nvmil:	move.b	d1,(a1)		; clear all 50 RAM locations
 
 	move.b	#48+$e,(a1)	; write FF to location 48
 	move.b	#$ff,(a2)
+.endif
 
 * FIX: added 2/22/93: set up USA factory configuration
 

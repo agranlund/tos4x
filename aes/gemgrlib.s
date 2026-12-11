@@ -198,6 +198,7 @@ ptrpsh:
 *
 *
 _gr_growb:
+.if RAVEN=0
 	movem.l	d2-d7/a4-a6,-(sp)	;+36 reserve 12 bytes & d5-d7/a4-a6
 	bsr	grshcalc
 *
@@ -227,6 +228,7 @@ lab41:
 *
 	adda.w	#24,sp			;+24			
 	movem.l	(sp)+,d5-d7/a4-a6	;+0
+.endif
 	rts
 *
 *
@@ -261,6 +263,7 @@ lab41:
 *
 *
 _gr_shrin:
+.if RAVEN=0
 	movem.l	d2-d7/a4-a6,-(sp)	;+36 reserve 12 bytes & d5-d7/a4-a6
 	bsr	grshcalc		;call gr_stepcalc just like growbox
 *
@@ -297,6 +300,7 @@ lab46:
 *
 	adda.w	#24,sp			;+24
 	movem.l	(sp)+,d5-d7/a4-a6	;+0
+.endif
 	rts
 *
 *

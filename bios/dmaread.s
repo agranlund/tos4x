@@ -484,12 +484,18 @@ ide3:	adda	#16,sp			; clean up stack
 .endif	
 rw1:	
 .if	M68030
+.if RAVEN
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+.else
 	move.w	sr,-(sp)		; go to IPL 7
 	ori	#$700,sr		; no interrupts right now please
 	movec	cacr,d1			; d1 = (cache control register)
 	ori.w	#$0808,d1		; dump both the I and D cache
 	movec	d1,cacr			; update cache control register
 	move.w	(sp)+,sr		; restore interrupt state
+.endif
 .endif
 	tst.w	d0			; successful?
 	ble.b	rwend			; if no error or timed-out, return
@@ -638,12 +644,18 @@ _endcmd:
 	bmi.b	endce			; (timed-out, so complain)
 
 .if	M68030				; dump D cache
+.if RAVEN
+	nop
+	dc.w	$f4f8			; cpusha bc
+	nop
+.else
 	move.w	sr,-(sp)		; go to IPL 7
 	ori.w	#$700,sr		; no interrupts right now kudasai
 	movec	cacr,d0			; d0 = (cache control register)
 	ori.w	#$800,d0		; dump the D cache
 	movec	d0,cacr			; update cache control register
 	move.w	(sp)+,sr		; restore interrupt state
+.endif
 .endif
 
 	move.w	d1,WDL
@@ -1619,6 +1631,12 @@ IDEWPR	equ	bIDE+($01*REGLSTEP)	; Write Precomp Register (not used)
 IDECR	equ	bIDE+($07*REGLSTEP)	; Command Register
 IDEDOR	equ	bIDE+($0E*REGLSTEP)	; Digital Output Register
 
+.if RAVEN
+DORIRQ	equ	2		; nIEN, polled
+.else
+DORIRQ	equ	0		; enable interrupt
+.endif
+
 
 ; Byte indices into buffer return by the Identify command
 
@@ -1638,9 +1656,21 @@ CP20NSPT	equ	17	; # of sectors/track
 ;+
 ; Wait for status to come back
 ;-
-w4int:	move.l	#D_WORST,d0	; d0 = time-out limit
+w4int:
+.if RAVEN
+	tst.b	IDEASR
+	tst.b	IDEASR
+	tst.b	IDEASR
+	tst.b	IDEASR
+.endif
+	move.l	#D_WORST,d0	; d0 = time-out limit
 	add.l	_hz_200,d0	; d0 = expiration time
-wi0:	btst.b	#5,GPIP		; interrupt?
+wi0:
+.if RAVEN
+	btst.b	#7,IDEASR	; BSY?
+.else
+	btst.b	#5,GPIP		; interrupt?
+.endif
 	beq.b	wi1		; if so, out of the loop
 	cmp.l	_hz_200,d0	; time-out?
 	bhi.b	wi0		; if not, wait some more
@@ -1681,7 +1711,7 @@ _ideread:
 	move.w	$c(sp),d1	; d1.w = # of sectors to read
 	subq	#1,d1		; dbra likes one less
 
-	move.b	#0,IDEDOR	; enable interrupt
+	move.b	#DORIRQ,IDEDOR	; set interrupt mode
 	move.b	#IDEREAD,IDECR	; set command code
 ider0:	bsr	w4int		; wait for interrupt
 	tst.w	d0		; successful?
@@ -1718,7 +1748,7 @@ _idewrite:
 	move.w	$c(sp),d1	; d1.w = # of sectors to read
 	subq	#1,d1		; dbra likes one less
 
-	move.b	#0,IDEDOR	; enable interrupt
+	move.b	#DORIRQ,IDEDOR	; set interrupt mode
 	move.b	#IDEWRITE,IDECR	; set command code
 idew0:	btst.b	#3,IDEASR	; DRQ?
 	beq.b	idew0		; if not, wait longer
@@ -1783,7 +1813,7 @@ _identify:
 	move.b	d0,IDESDH	; set drive #
 	move.l	6(sp),a0	; a0 -> buffer
 
-	move.b	#0,IDEDOR	; enable interrupt
+	move.b	#DORIRQ,IDEDOR	; set interrupt mode
 	move.b	#IDENTIFY,IDECR	; set command code
 	bsr	w4int		; wait for interrupt
 	tst.w	d0		; successful?

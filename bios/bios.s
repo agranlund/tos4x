@@ -186,6 +186,11 @@
 
 M68030		equ	(SPARROW | TT)
 
+.if RAVEN
+RVUART1		equ	$20000000
+RVMFP2		equ	$a0000a00
+.endif
+
 * All keyboards in one ROM? Set ALLKBS.  This also influences OSCONF.
 * You better have NVRAM and the NVMaccess call if you set this!
 * Also check startup.s for osconf interactions with pal/ntsc.
@@ -1068,12 +1073,21 @@ bcdbin:
 	.globl	midiost
 
 midiost:
+.if RAVEN
+	moveq	#-1,d0
+	btst.b	#7,RVMFP2+$2d	; tsr buffer empty
+	bne.b	rvmidox
+	moveq	#0,d0
+rvmidox:
+	rts
+.else
 	moveq	#-1,d0		;pre-set to true
 	move.b	comstat+midi.w,d2	;grab midi status
 	btst.l	#$1,d2
 	bne.b	midiox		;status okay to send
 	moveq	#$0,d0		;status not okay
 midiox:	rts
+.endif
 
 *************************************************************************
 *									*
@@ -1091,6 +1105,13 @@ midiox:	rts
 midiwc:
 	move.w	6(sp),d1
 midiput:
+.if RAVEN
+rvmidput:
+	btst.b	#7,RVMFP2+$2d	; tsr buffer empty
+	beq.b	rvmidput
+	move.b	d1,RVMFP2+$2f	; udr
+	rts
+.else
 	lea	midi.w,a1	;point to midi register base
 midput1:
 	move.b	comstat(a1),d2	;grab midi status
@@ -1098,6 +1119,7 @@ midput1:
 	beq.b	midput1
 	move.b	d1,iodata(a1)
 	rts			;done for now
+.endif
 
 
 *************************************************************************
@@ -1466,6 +1488,14 @@ kikxit:	rts
 	.globl	ikbdost
 
 ikbdost:
+.if RAVEN
+	moveq	#-1,d0
+	btst.b	#5,RVUART1+$14	; lsr thr empty
+	bne.b	rvikbdox
+	moveq	#0,d0
+rvikbdox:
+	rts
+.else
 	moveq	#-1,d0		;pre-set to true
 	move.b	comstat+keyboard,d2	;grab ikbd status
 	btst.l	#$1,d2
@@ -1473,6 +1503,7 @@ ikbdost:
 	moveq	#$0,d0		;status not okay
 ikbdox:
 	rts
+.endif
 
 *************************************************************************
 *									*
@@ -1498,6 +1529,21 @@ ikbdox:
 ikbdwc:
 	move.w	6(sp),d1
 ikbdput:
+.if RAVEN
+rvikput1:
+	btst.b	#5,RVUART1+$14	; lsr thr empty
+	beq.b	rvikput1
+	lea	mfp+tcdr,a0	; 5ms, 192 timer c ticks
+	move.w	#191,d0
+rvikput2:
+	move.b	(a0),d2
+rvikput3:
+	cmp.b	(a0),d2
+	beq	rvikput3
+	dbra	d0,rvikput2
+	move.b	d1,RVUART1	; thr
+	rts
+.else
 	lea	keyboard,a1	;point to ikbd register base
 ikput1:
 	move.b	comstat(a1),d2	;grab keyboard status
@@ -1527,6 +1573,7 @@ ikput3:	cmp.b	(a0),d2		; changed?
 .endif
 	move.b	d1,iodata(a1)	; now put character
 	rts			;done for now
+.endif
 
 
 *************************************************************************
@@ -1630,10 +1677,19 @@ conoutst:
 initmfp:
 	lea	mfp,a0		;init mfp address pointer
 
+.if RAVEN
+	moveq	#gpip,d0
+clrmfp:
+	clr.b	0(a0,d0.w)	;clear gpip thru vr
+	addq.w	#2,d0
+	cmp.w	#vr,d0
+	ble	clrmfp
+.else
 	moveq	#$0,d0		;init to zero for clearing mfp
 	movep.l	d0,gpip(a0)	;clear gpip thru iera
 	movep.l	d0,ierb(a0)	;clear ierb thru isrb
 	movep.l	d0,isrb(a0)	;clear isrb thru vr
+.endif
 
 	move.b	#$48,vr(a0)	;set mfp autovector and s-bit
 	bset.b	#2,aer(a0)	* NOTE: Trigger on Withdrawn CTS
@@ -1691,8 +1747,15 @@ initmfp:
 *
 
 	lea.l	mfp,a0
+.if RAVEN
+	move.b	#$00,scr(a0)
+	move.b	#$88,ucr(a0)
+	move.b	#$01,rsr(a0)
+	move.b	#$05,tsr(a0)
+.else
 	move.l	#$00880105,d0
 	movep.l	d0,scr(a0)	;inits scr,ucr,rsr,tsr
+.endif
 
 .if TT
 	lea.l	ttmfp,a0
@@ -1704,10 +1767,12 @@ initmfp:
 	move.b	#1,(brate+ttribufptr).w	; save in ttmfp's iorec
 .endif
 
+.if RAVEN=0
 	tst.b	_iamanst		; if you're an ST don't do this
 	bne	noscc
 	bsr	_setupscc		; initialize the SCC controller
 noscc:
+.endif
 
 *	initialize the default rs-232 control line settings
 
@@ -1743,8 +1808,13 @@ noscc:
 	move.l	d0,vkbderr.w	;init keyboard error handler address
 	move.l	d0,vmiderr.w	;init midi error handler address
 	move.l	#sysmidi,midivec.w	;point to user midi interrupt vector
+.if RAVEN
+	move.l	#rvmidisys,midisys.w	; midi on mfp2
+	move.l	#rvikbdsys,ikbdsys.w	; ikbd on uart1
+.else
 	move.l	#vecmidi,midisys.w	;point to system midi interrupt vector
 	move.l	#vecikbd,ikbdsys.w	;point to system ikbd interrupt vector
+.endif
 	move.l	#itsakey,ikbdkey.w	;point to "itsakey"
 
 *	init the midi acia next
@@ -1790,7 +1860,11 @@ noscc:
 	lea	kbufrec.w,a0
 	lea	kinit,a1
 	moveq	#kssize,d0
+.if RAVEN
+	bsr	lbmove		;do block move and return
+.else
 	bsr.b	lbmove		;do block move and return
+.endif
 
 	bsr	bioskeys		;point key translation address to
 *					;the rom based translation tables
@@ -1814,9 +1888,21 @@ st1:     move.l  d1,d2
         move.l	0(a3,d2),a2
         bsr     initint         ;go to service routine
 	dbra	d1,st1
+.if RAVEN
+	move.l	#rvkeyint,$74.w		; ikbd: uart1 rx, level 5 autovector
+	or.b	#$01,RVUART1+$08	; fcr rx fifo on
+	move.b	#$01,RVUART1+$04	; ier rx int on
+	bclr	#4,RVMFP2+$07		; midi: mfp2 rbf
+	bclr	#4,RVMFP2+$0b
+	bclr	#4,RVMFP2+$0f
+	bclr	#4,RVMFP2+$13
+	move.l	#rvmidint,$170.w
+	bset	#4,RVMFP2+$07
+.else
 	lea	midikey,a2
         moveq   #$6,d0          ;load in interrupt # to setup
         bsr     initint         ;go to service routine
+.endif
 
 	lea	ctsint,a2	;point to the CTS interrupt routine...
 	moveq	#$2,d0		;point to the CTS interrupt number
@@ -2661,7 +2747,17 @@ auxnorm:
 *	first, we grab the old ucr,rsr,tsr,scr contents
 *
 
+.if RAVEN
+	move.b	ucr(a2),d7
+	lsl.l	#8,d7
+	move.b	rsr(a2),d7
+	lsl.l	#8,d7
+	move.b	tsr(a2),d7
+	lsl.l	#8,d7
+	move.b	udr(a2),d7
+.else
 	movep.l	ucr(a2),d7
+.endif
 
 *
 *	set flow control mode(s)
@@ -3024,6 +3120,9 @@ mapinit:
 
 ttscu1		equ	$ffff8e09
 
+.if RAVEN
+	move.w	#1,maptabsize.w		; mfp only
+.else
 	moveq	#1,d0			; pre-load d0 for STPLUS
 	move.l	sp,a1
 	move.l	$8,a2
@@ -3034,6 +3133,7 @@ mapierr:
 	move.l	a1,sp
 	move.l	a2,$8
 	move.w	d0,maptabsize.w		; set maptabsize to the right value
+.endif
 .endif
 
 	lea.l	imapvecs(PC),a1
@@ -4222,6 +4322,56 @@ keymidi:
 	movem.l (sp)+,d0-d3/a0-a3	;restore all registers
 	rte			;go back to what was happening!
 
+.if RAVEN
+* ikbd: uart1 rx, level 5 autovector
+rvkeyint:
+	movem.l	d0-d3/a0-a3,-(sp)
+	move.w	#$2700,sr
+	move.w	32(sp),d0	; interrupted ipl
+	and.w	#$0700,d0
+	cmp.w	#$0500,d0
+	bhi	rvkeyx
+	move.w	#$2600,sr
+	movea.l	ikbdsys.w,a2
+	jsr	(a2)
+rvkeyx:	movem.l	(sp)+,d0-d3/a0-a3
+	rte
+
+* midi: mfp2 rbf, vector $170
+rvmidint:
+	movem.l	d0-d3/a0-a3,-(sp)
+	movea.l	midisys.w,a2
+	jsr	(a2)
+	move.b	#%11101111,RVMFP2+$0f	; isra eoi
+	movem.l	(sp)+,d0-d3/a0-a3
+	rte
+
+* up to 8 bytes per interrupt
+rvikbdsys:
+	moveq	#7,d2
+rvikbd1:
+	btst.b	#0,RVUART1+$14	; lsr rx ready
+	beq.b	rvikbdx
+	move.b	RVUART1,d0	; rhr
+	move.w	d2,-(sp)
+	lea	kbufrec.w,a0
+	bsr	arcvrbyte
+	move.w	(sp)+,d2
+	dbra	d2,rvikbd1
+rvikbdx:
+	rts
+
+rvmidisys:
+	btst.b	#7,RVMFP2+$2b	; rsr buffer full
+	beq.b	rvmidix
+	move.b	RVMFP2+$2f,d0	; udr
+	lea	mbufrec.w,a0
+	movea.l	midivec.w,a2
+	jsr	(a2)
+rvmidix:
+	rts
+.endif
+
 vecmidi:
 	lea	mbufrec.w,a0	;point to midi buffer record
 	lea	midi.w,a1	;point to midi register base
@@ -4260,6 +4410,9 @@ aciaexit:
 
 arcvrint:
 	move.b	iodata(a1),d0	;grab data byte from acia data register
+.if RAVEN
+arcvrbyte:
+.endif
 	cmpa.l	#kbufrec,a0
 	bne	midibyte	;don't treat midi acia data as anything other
 *				;than as pure data...
@@ -5369,6 +5522,10 @@ mauskey1:
 .globl coldboot
 coldboot:
 	move.w	#$2700,sr
+.if RAVEN
+	move.l	$40000004,a0		; raven cold reset
+	jmp	(a0)
+.else
 .if STPAD | SPARROW
 .if M68030
 	move.l	#$808,d0		; clobber the cache
@@ -5448,6 +5605,7 @@ floop:	move.l	d0,(a0)+
 .endif
 coldend:
 	nop
+.endif
 .endif
 
 *************************************************************************

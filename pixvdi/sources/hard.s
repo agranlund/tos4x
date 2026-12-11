@@ -16,6 +16,19 @@
 * symboles problem.
 *-
 
+.if RAVEN
+	.globl	hb_cell
+	.globl	hb_scrup
+	.globl	hb_scrdn
+	.globl	hb_blank
+	.globl	hb_bitblt
+	.globl	hb_mono
+	.globl	hb_rect
+	.globl	hb_vline
+	.globl	hb_hline
+	.globl	hb_text
+	.globl	hpx_bitblt
+.else
 	.globl	sb_cell
 	.globl	sb_scrup
 	.globl	sb_scrdn
@@ -26,10 +39,24 @@
 	.globl	sb_vline
 	.globl	sb_hline
 	.globl	sb_text
+.endif
 	.globl	_f16x32
 	.globl	_off_8x8
 	.globl	_dat_8x16
 
+.if RAVEN
+hb_cell:
+hb_scrup:
+hb_scrdn:
+hb_blank:
+hb_bitblt:
+hb_mono:
+hb_rect:
+hb_vline:
+hb_hline:
+hb_text:
+hpx_bitblt:	rts
+.else
 sb_cell:
 sb_scrup:
 sb_scrdn:
@@ -40,6 +67,7 @@ sb_rect:
 sb_vline:
 sb_hline:
 sb_text:	rts
+.endif
 
 _f16x32:
 
