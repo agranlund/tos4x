@@ -406,6 +406,9 @@ dmarw:
 	cmp.w	#MAXSCSI,$e(sp)		; an IDE-AT unit?
 	bhi	ide0			; if so, talk IDE-AT
 .endif
+.if RAVEN
+	bra	undev			; no acsi/scsi
+.endif
 					; else talk ACSI or SCSI
 	lea	_cmdblk,a0		; a0 -> beginning of command block
 	move.b	d1,(a0)+		; byte 0 = opcode
