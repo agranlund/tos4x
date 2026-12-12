@@ -55,7 +55,7 @@ cookie:
 ; target address in logical ram
 	move.w	#$2700,sr
 	move.l	$5a4.w,d0			; _ramtop
-	sub.l	#ROMSIZE+$1000,d0	; last mb, clear of first/last page
+	sub.l	#ROMSIZE,d0			; last mb
 	move.l	d0,ram_log
 
 ; copy rom
@@ -68,9 +68,6 @@ copy:
 	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	dbra	d0,copy
-
-	move.l	RVCFLUSH(a6),a0		; cache_Flush()
-	jsr		(a0)
 
 ; init lowram
 	lea		img_data,a0
