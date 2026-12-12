@@ -90,9 +90,15 @@ CDA
 };
 
 
+#if RAVEN
+#define STACK1_SIZE 1536
+#define STACK2_SIZE 1536
+#define STACK3_SIZE 1536
+#else
 #define STACK1_SIZE 500
 #define STACK2_SIZE 500
 #define STACK3_SIZE 500
+#endif
 
 UDA
 {

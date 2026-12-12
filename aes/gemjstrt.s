@@ -54,7 +54,11 @@
 
 	.text
 
+.if RAVEN
+uda_size	equ	6218		* 74 + STACK_SIZE of 1536 x 4
+.else
 uda_size	equ	2074		* 74 + STACK_SIZE of 500 x 4
+.endif
 init_size	equ	uda_size - 2	* 0 relative
 gloamnt		equ	2355		* sizeof(THEGLO) / 4
 fsize		equ	100		* size of linef handler in bytes+ a little fat
