@@ -764,15 +764,20 @@ pf_flush:	move.l	a0,a1			; flush a2..a0
 *	a1	end
 * munged: a0
 *-
-cflush:		move.l	d0,-(sp)
+cflush:		movem.l	d0-d1,-(sp)
+		movec	dfc,d1
+		moveq	#5,d0			; plpar as super data
+		movec	d0,dfc
 		move.l	a0,d0
 		and.w	#$fff0,d0
-		move.l	d0,a0
-cfl_l:		dc.w	$f4e8			; cpushl bc,(a0)
-		lea	16(a0),a0
-		cmp.l	a1,a0
+cfl_l:		move.l	d0,a0
+		dc.w	$f5c8			; plpar (a0)
+		dc.w	$f4e8			; cpushl bc,(a0)
+		add.l	#16,d0
+		cmp.l	a1,d0
 		bcs	cfl_l
-		move.l	(sp)+,d0
+		movec	d1,dfc
+		movem.l	(sp)+,d0-d1
 		rts
 
 *+
