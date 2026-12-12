@@ -12,6 +12,9 @@ TOSRUN  := $(abspath $(OUT))/bin/tosrun
 ROMIMG  := $(abspath $(OUT))/bin/romimg
 PRGIMG  := $(abspath $(OUT))/bin/prgimg
 
+ROMPRG_OUT	:= $(OUT)/tos.prg
+ROMIMG_OUT	:= $(OUT)/tos.img
+
 export LC_ALL := C
 export TOS_ROOT_PATH := $(W)
 
@@ -37,7 +40,7 @@ ifile = "$$(find $(W)/$(1) -maxdepth 1 -iname '$(2)' | head -1)"
 srcs = $(shell find $(1) -type f)
 
 .PHONY: all check clean
-all: $(OUT)/tos.img $(OUT)/tosram.img $(OUT)/tosram.prg $(OUT)/tosrom.prg
+all: $(ROMIMG_OUT) $(ROMPRG_OUT)
 
 # ------------------------------------------------------------
 # host tools
@@ -100,10 +103,6 @@ $(OUT)/bios.done: $(OUT)/root.done $(call srcs,bios)
 	$(call tosmake,bios,$(PATH_LC),C:\INC\,RAM=0 allbios,bios)
 	touch $@
 
-$(OUT)/biosram.done: $(OUT)/bios.done
-	$(call tosmake,bios,$(PATH_LC),C:\INC\,RAM=1 allbios,bios)
-	touch $@
-
 $(OUT)/vdivtg.done: $(OUT)/root.done $(call srcs,bios)
 	@echo VDIVTG; rm -f $(LOG)/vdivtg.log
 	$(call stage,vdivtg,bios)
@@ -162,7 +161,7 @@ $(OUT)/aes.done: $(OUT)/root.done $(call srcs,aes)
 # ------------------------------------------------------------
 # ROM
 # ------------------------------------------------------------
-$(OUT)/tos.img: $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(ROMIMG) $(call srcs,rom)
+$(ROMIMG_OUT): $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(ROMIMG) $(call srcs,rom)
 	@echo ROM; rm -f $(LOG)/rom.log
 	$(call stage,rom,rom)
 	cp $(call ifile,bios,allbios.owu) $(W)/rom/ALLBIOS.OWU
@@ -173,35 +172,13 @@ $(OUT)/tos.img: $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/ae
 	$(ROMIMG) $(call ifile,rom,tos.abs) $(W)/rom/TOS.IMG 524288
 	cp $(W)/rom/TOS.IMG $@
 
-# ------------------------------------------------------------
-# RAM TOS
-# ------------------------------------------------------------
-# first link gets the bss size
-$(OUT)/ramtos.addr: $(OUT)/biosram.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(call srcs,ramtos)
-	@echo RAMTOS; rm -f $(LOG)/ramtos.log
-	$(call stage,ramtos,ramtos)
-	cp $(call ifile,bios,allbios.awu) $(W)/ramtos/ALLBIOS.AWU
-	cp $(call ifile,pixvdi/sources,smvdi.o) $(W)/ramtos/SMVDI.O
-	cp $(call ifile,gemdos,gemdos.030) $(W)/ramtos/GEMDOS.030
-	cp $(call ifile,aes,ttaesusa.o) $(W)/ramtos/TTAESUSA.O
-	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,ADDR=400,ramtos)
-	bss=$$(od -An -tx1 -j10 -N4 $(call ifile,ramtos,tos.abs) | tr -d ' \n') && \
-		printf '%x\n' $$(((0x400 + 0x$$bss + 3) & ~3)) >$@
-	rm -f $(call ifile,ramtos,tos.abs)
-
-$(OUT)/tosram.img: $(OUT)/ramtos.addr $(ROMIMG)
-	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,ADDR=$(shell cat $(OUT)/ramtos.addr),ramtos)
-	$(ROMIMG) $(call ifile,ramtos,tos.abs) $(W)/ramtos/TOS.IMG
-	cp $(W)/ramtos/TOS.IMG $@
-
-$(OUT)/tosram.prg: $(OUT)/tosram.img $(PRGIMG)
-	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,loader.prg,ramtos)
-	$(PRGIMG) $(call ifile,ramtos,loader.prg) $< $@
-
 # rom image in tt-ram, mapped at $e00000 (raven)
-$(OUT)/tosrom.prg: $(OUT)/tos.img $(OUT)/ramtos.addr $(PRGIMG)
-	$(call tosmake,ramtos,$(PATH_LC),C:\INC\,romload.prg,ramtos)
-	$(PRGIMG) $(call ifile,ramtos,romload.prg) $< $@
+# ------------------------------------------------------------
+# ROM as program
+# ------------------------------------------------------------
+$(ROMPRG_OUT): $(OUT)/tos.img $(PRGIMG)
+	$(call tosmake,rom,$(PATH_LC),C:\INC\,romload.prg,rom)
+	$(PRGIMG) $(call ifile,rom,romload.prg) $< $@
 
 check: all
 	sh tools/check.sh $(LST) $(W)

@@ -2257,7 +2257,7 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	move.l	#savend,savptr.w	; register-save pointer for traps 13&14
 	move.l	#_rts,swv_vec.w		; ignore monitor changes for now
 	clr.l	_drvbits.w		; clobber "drive-alive" bits
-.if (systype == ram) & (RAVEN=0)
+.if systype == ram
 	clr.w	_bootdev.w		; clear bootdev
 .endif
 *
@@ -2270,7 +2270,7 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 	move.l	#def_bell,bell_hook.w	; init def bell handler
 	move.l	#def_click,kcl_hook.w	; init def keyclick handler
 
-.if (systype == rom)|RAVEN
+.if systype == rom
 	bsr	copy_header		; kludge OS ROM header
 .endif
 
@@ -3630,7 +3630,7 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 
 	bsr	_dskboot		; attempt to boot from disk
 
-.if (systype == rom)|RAVEN
+.if systype == rom
 	bsr	dmaboot			; attempt to boot from DMA bus
 .endif
 
@@ -3655,7 +3655,7 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 *
 *-
 	bsr	_auto			; do auto-exec
-.if (systype == rom)|RAVEN
+.if systype == rom
 	move.l	#ostext,_sysbase	; -> base of OS again
 .endif
 	pea	nullenv(pc)		; null enviroment string
@@ -3679,7 +3679,7 @@ st_1:	bsr	_auto			; do auto-exec
 .if STPAD
 	bsr	_autop			; do drive P's auto folder
 .endif
-.if (systype == rom)|RAVEN
+.if systype == rom
 	move.l	#ostext,_sysbase	; -> base of OS again
 .endif
 
@@ -3935,7 +3935,7 @@ _dskboot:
 dskb1:	rts				; return status
 
 
-.if (systype == rom)|RAVEN
+.if systype == rom
 
 *+
 *  dmaboot - attempt to boot from a device on the DMA bus
@@ -6102,7 +6102,7 @@ clkswtch:
 .endif
 clks1:	jmp	(a3)			; jump to handler
 
-.if (systype == rom)|RAVEN
+.if systype == rom
 *----------------
 *
 *  Make copy of ROM header

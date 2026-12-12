@@ -32,7 +32,7 @@ static unsigned char *load(const char *name, long *len)
 
 int main(int argc, char **argv)
 {
-    unsigned char *prg, *img, *bss, *slot, h[28], pad = 0;
+    unsigned char *prg, *img, *bss, h[28], pad = 0;
     unsigned long tlen, dlen, blen, slen, ilen;
     long plen, l;
     FILE *f;
@@ -52,17 +52,10 @@ int main(int argc, char **argv)
     dlen = be32(prg + 6);
     blen = be32(prg + 10);
     slen = be32(prg + 14);
-    if (28 + tlen + dlen + slen > (unsigned long)plen || dlen < 4) {
+    if (28 + tlen + dlen + slen > (unsigned long)plen) {
         fprintf(stderr, "prgimg: %s is truncated\n", argv[1]);
         return 1;
     }
-    slot = prg + 28 + tlen + dlen - 4;
-    if (memcmp(slot, "TIMG", 4)) {
-        fprintf(stderr, "prgimg: %s does not end its data with 'TIMG'\n", argv[1]);
-        return 1;
-    }
-    put32(slot, ilen);
-
     memcpy(h, prg, 28);
     put32(h + 6, dlen + blen + ilen + (ilen & 1));
     put32(h + 10, 0);

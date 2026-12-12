@@ -1,7 +1,6 @@
 /*
  * aln -a output to TOS image
- * usage: romimg abs img size [banks]   ROM, $FF padding + CRC-16
- *        romimg abs img                RAM
+ * usage: romimg abs img size [banks]   $FF padding + CRC-16
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,8 +28,8 @@ int main(int argc, char **argv)
     int banks = argc > 4 ? atoi(argv[4]) : 1;
     FILE *f;
 
-    if (argc < 3 || argc > 5 || banks < 1 || banks > 8) {
-        fprintf(stderr, "usage: romimg abs img [size [banks]]\n");
+    if (argc < 4 || argc > 5 || banks < 1 || banks > 8) {
+        fprintf(stderr, "usage: romimg abs img size [banks]\n");
         return 2;
     }
     if (!(f = fopen(argv[1], "rb")) || fread(h, 1, 28, f) != 28 || h[0] != 0x60 || h[1] != 0x1b) {
@@ -38,8 +37,8 @@ int main(int argc, char **argv)
         return 1;
     }
     len = be32(h + 2) + be32(h + 6);
-    size = argc > 3 ? strtoul(argv[3], NULL, 0) : len;
-    end = argc > 3 ? size - 2 * banks : len;
+    size = strtoul(argv[3], NULL, 0);
+    end = size - 2 * banks;
     if (len > end) {
         fprintf(stderr, "romimg: %lu bytes do not fit in %lu\n", len, size);
         return 1;
@@ -51,13 +50,11 @@ int main(int argc, char **argv)
     }
     fclose(f);
     memset(img + len, 0xff, end - len);
-    if (argc > 3) {
-        for (i = 0; i < end; i++)
-            crc[i % banks] = crc16(crc[i % banks], img[i]);
-        for (i = 0; i < (unsigned long)banks; i++) {
-            img[end + i] = crc[i] >> 8;
-            img[end + banks + i] = crc[i];
-        }
+    for (i = 0; i < end; i++)
+        crc[i % banks] = crc16(crc[i % banks], img[i]);
+    for (i = 0; i < (unsigned long)banks; i++) {
+        img[end + i] = crc[i] >> 8;
+        img[end + banks + i] = crc[i];
     }
     if (!(f = fopen(argv[2], "wb")) || fwrite(img, 1, size, f) != size || fclose(f)) {
         fprintf(stderr, "romimg: can't write %s\n", argv[2]);

@@ -14,3 +14,9 @@ glue1.o: glue1.s
 
 glue2.o: glue2.s
 	mac -dRAVEN=$(RAVEN) glue2.s
+
+romload.prg: romload.o
+	aln -o romload.prg romload.o
+
+romload.o: romload.s
+	mac -dRAVEN=$(RAVEN) romload.s
