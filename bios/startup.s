@@ -558,10 +558,6 @@ bootcolor	equ	$fff		; WHITE for production ROMs
 .if (SPARROW == 0)
 	.globl	blt_init		; init the blitter chip
 .endif
-.if RAVEN
-	.globl	_rvscreen		; vga base
-	.globl	_rvpkgsp,_rvpkgstk	; findpackages stack
-.endif
 	.globl auxistat			; input-status
 	.globl constat
 	.globl midstat
@@ -1194,7 +1190,9 @@ tdis:	dc.l	0
 	lea	ret_1(pc),a6		; load return addr
 	bra	val_memval		; check memory configuration validity
 ret_1:	bne	reset3			; (invalid -- don't set anything up)
+.if RAVEN=0
 	move.b	memcntlr.w,memconf	; initialize memory controller
+.endif
 reset2:
 
 *+
@@ -1350,6 +1348,7 @@ notpal:
 *  Initialize palette registers to
 *  their default values.
 *-
+.if RAVEN=0
 	lea	color0,a1		; a1 ->	hardware reg
 	moveq	#16-1,d0		; setup	16 colors
 	lea	colors(pc),a0		; a0 ->	table of default colors
@@ -1367,6 +1366,7 @@ spsic1:	move.l	(a0)+,(a1)+
 	dbra	d0,spsic1
 	move.b	#0,shiftmd		; hit the ST shifter
 .endif
+.endif
 
 .if systype == rom
 *+
@@ -1375,8 +1375,10 @@ spsic1:	move.l	(a0)+,(a1)+
 *  at $10000, so the icon-drawing routines won't
 *  blow away any system variables.
 *-
+.if RAVEN=0
 	move.b	#$01,dbaseh	; set high ptr
 	clr.b	dbasel		; set low ptr
+.endif
 * On STe and TT, low byte is cleared automatically when others are written.
 
 *+
@@ -2186,7 +2188,6 @@ clrm_1:	move.w	d0,(a0)+		; clobber a word
 	move.l	$40000000,a0
 	move.l	$8c(a0),a0			; vga_Addr()
 	jsr	(a0)
-	move.l	d0,_rvscreen
 	move.l	d0,_v_bas_ad.w
 .else
 	move.l	phystop.w,a0		; video_base = phystop - 0x8000
@@ -2240,7 +2241,12 @@ usem:	move.l	4(a0),end_os.w		; init end-of-OS pointer
 
 *--- Randoms:
 	move.l	#_scrdmp,scr_dump.w	; screen-dump vector
+.if RAVEN
+	move.l	phystop.w,_memtop.w
+	sub.l	#$10000,_memtop.w
+.else
 	move.l	_v_bas_ad.w,_memtop.w 	; _memtop = _v_bas_ad
+.endif
 	move.l	end_os.w,_membot.w	; set bottom of memory (for DOS)
 	move.w	#dnvbls,nvbls.w		; default number of vbl queue entries
 	st	_fverify.w		; enable write-verify
@@ -2969,7 +2975,9 @@ kbloop:	cmp.l	_hz_200.w,d0
 *-
 
 .if SPARROW
+.if RAVEN=0
 	move.l	phystop.w,_memtop.w
+.endif
 .endif
 
 	jsr	_osi			; initialize DOS
@@ -3625,16 +3633,16 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 .if (systype == rom)|RAVEN
 	bsr	dmaboot			; attempt to boot from DMA bus
 .endif
+
 .if RAVEN
-	* use own stack. reset-resident virtual cart pexecs stuff.
-	* and clobbers parent stack frame otherwise.
-	move.l	sp,_rvpkgsp
-	lea	_rvpkgstk+1024,sp
-.endif
+	* keep top of _supstk safe in case reset-resident code calls Pexec
+	lea	-1024(sp),sp
 	bsr	findpackages		; find RAM packages
-.if RAVEN
-	move.l	_rvpkgsp,sp
+	lea	1024(sp),sp
+.else
+	bsr	findpackages		; find RAM packages
 .endif
+
 	tst.w	_cmdload		; load shell from disk?
 	beq	st_1			; (no -- execute GEM in ROM)
 
@@ -4571,6 +4579,7 @@ vbl:
 *--- reload color palettes
 	move.l	colorptr.w,d0		; if(colorptr != NULL)....
 	beq	vbl1			; (its NULL, so	don't reload)
+.if RAVEN=0
 
 .if SPARROW
 	bclr	#0,d0			; test & clear bit 0
@@ -4585,6 +4594,7 @@ vb_stc:
 vbl3:	move.l	d0,a0			; from colorptr
 vbl2:	move.l	(a0)+,(a1)+
 	dbra	d1,vbl2
+.endif
 	clr.l	colorptr.w		; zap colorptr
 vbl1:
 
@@ -4714,6 +4724,7 @@ swmon3:
 
 	jsr	blink			; blink cursor
 
+.if RAVEN=0
 *--- reload display base register
 	tst.l	screenpt.w		; if(screenpt == NULL) don't;
 	beq	vbl5
@@ -4727,6 +4738,7 @@ swmon3:
 	move.b	_v_bas_ad+1.w,dbaseh	; load "high" pointer
 	move.b	_v_bas_ad+3.w,dbasell	; for STPLUS, TT use these 8 bits
 					; (harmless on ST)
+.endif
 
 *------ Floppy drive-select timeout:
 vbl5:
@@ -5155,7 +5167,7 @@ _tickcal:
 *-
 _physbase:
 .if RAVEN
-	move.l	_rvscreen,d0
+	move.l	_v_bas_ad.w,d0
 	rts
 .else
 	moveq	#0,d0			; cleanup pointer-to-be
@@ -5269,6 +5281,10 @@ _setpalette:
 * significant bit of red).
 *-
 _setcolor:
+.if RAVEN
+	moveq	#0,d0
+	rts
+.else
 	move.w	4(sp),d1		; get color number
 	add.w	d1,d1			; turn into word index
 	and.w	#$1f,d1			; force color range (prevent buserr)
@@ -5283,6 +5299,7 @@ _setc0:	tst.w	6(sp)			; if new color is <0, don't set it
 	bmi	_setc1			; (punt)
 	move.w	6(sp),(a0,d1.w)		; set new color
 _setc1:	rts
+.endif
 
 *+
 * puntaes - throw-away AES, restart the system
@@ -5751,7 +5768,11 @@ _scrdmp:
 	move.w	6(a0,d0.w),p_height.w
 	clr.w	p_left.w		; left = right = 0
 	clr.w	p_right.w
+.if RAVEN
+	move.l	#colors,p_colpal.w	; -> default palette
+.else
 	move.l	#color0,p_colpal.w	; -> hardware palettes
+.endif
 	clr.w	p_masks.w		; default masks ptr
 
 * draft or final mode
@@ -6074,9 +6095,11 @@ setclock:
 	lea	settime,a4		; a4 -> ikbd handler
 
 clkswtch:
+.if RAVEN=0
 	bsr	clktest			; clock chip alive?
 	bcc	clks1			; (yes --- use it)
 	move.l	a4,a3			; a3 -> ikbd handler
+.endif
 clks1:	jmp	(a3)			; jump to handler
 
 .if (systype == rom)|RAVEN

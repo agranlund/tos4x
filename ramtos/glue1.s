@@ -114,12 +114,4 @@ _lumsat:	ds.b	32
 _LO:	ds.b	2
 _DW:	ds.b	2
 _LS:	ds.b	2
-.if RAVEN
-	.globl	_rvscreen
-_rvscreen:	ds.l	1	; vga base
-	.globl	_rvpkgsp
-	.globl	_rvpkgstk
-_rvpkgsp:	ds.l	1	; saved sp around findpackages
-_rvpkgstk:	ds.b	1024	; findpackages stack
-.endif
 endos:

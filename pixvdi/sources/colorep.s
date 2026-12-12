@@ -175,7 +175,9 @@ monochrome:
 mononeg:
 	not.w	d0			; fall through, if white requested.
 monolut:
+.if RAVEN=0
 	move.w	d0,LUT_ADDR		; set the DRI KLUDGE bit.
+.endif
 
 vsc_out:
 	movem.w	(sp)+,d3-d4		; restore d3/d4
@@ -276,7 +278,11 @@ endc
 
 
 vqc_mono:
+.if RAVEN
+	moveq	#1,d1			; fixed DRI bit: pen 0 white
+.else
 	move.w	LUT_ADDR,d1
+.endif
 	eor.w	d1,d0			; decode the DRI bit ^ color index.
 	moveq	#0,d1			; percent*10 = 0.
 	btst	#0,d0

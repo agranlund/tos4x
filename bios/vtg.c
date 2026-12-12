@@ -85,13 +85,6 @@ void esc_init(void);
 #define vblsem   ((WORD *)0x452L) /* Vblank semaphore */
 #define colorptr ((long *)0x45aL) /* -> palette to set at Vblank */
 
-/* vdivtg.o (screen.prg) keeps the falcon code */
-#if RAVEN && defined(_BIOS)
-#define RAVEN_VID 1
-#else
-#define RAVEN_VID 0
-#endif
-
 
 /* Definitions
  *=======================================================================
@@ -1021,9 +1014,6 @@ void dev_init(SCREENDEF *p) {}
 GLOBAL WORD
 VsetMode( WORD mcode )
 {
-#if RAVEN_VID
-    return modecode;
-#else
     WORD curmode = modecode;
     if (mcode != -1)
     {
@@ -1048,7 +1038,6 @@ VsetMode( WORD mcode )
 #endif
     }
     return curmode;
-#endif
 }
 
 /* WORD VgetMonitor( void ) 					XBIOS @89
@@ -1062,11 +1051,7 @@ VsetMode( WORD mcode )
 GLOBAL WORD
 VgetMonitor( void )
 {
-#if RAVEN_VID
-    return MON_VGA;
-#else
     return MonType();
-#endif
 }
 
 #define VSS_CLOCK   0x01
@@ -1080,7 +1065,6 @@ VgetMonitor( void )
 GLOBAL void
 VsetSync(WORD external)
 {
-#if !RAVEN_VID
 	int temp;
 
     if (external & VSS_CLOCK)
@@ -1105,7 +1089,6 @@ VsetSync(WORD external)
     else temp &= ~0x40;
 
 	*SP_Shift = temp;
-#endif
 }
 
 /* long VgetSize(WORD mode) 					XBIOS @91
@@ -1447,29 +1430,6 @@ setscreen(long log, long phys, WORD rez, WORD mode)
     void *ssp = Super(0L);
 #endif
 
-#if RAVEN_VID
-    if (log > 0L)
-	*v_bas_ad = log;
-    if (rez >= 0 && !(rez == 3 && mode == -1))
-    {
-	*sshiftmd = 2;
-	modecode = STMODE|VGA|COL80|BPP1;
-	sdef.name = sdef.fntptr = sdef.softRoutines =
-	sdef.hardRoutines = sdef.curRoutines = sdef.base = (void *)0L;
-	sdef.colFlag = 1;
-	sdef.palSize = 4096;
-	sdef.planes = 1;
-	sdef.maxPen = 2;
-	sdef.lineWrap = 80;
-	sdef.xRez = 640;
-	sdef.yRez = 480;
-	sdef.xSize = sdef.ySize = DPI91_SIZE;
-	sdef.formId = 2;
-	sdef.lookupTable = 1;
-	dev_init(&sdef);
-    }
-    return modecode;
-#else
     if (rez == 3 && mode != -1)
     {
     /* For Rez 3, try reallocating Sparrow screen.
@@ -1542,7 +1502,6 @@ vmode:		newmode = ValidMode(newmode);
 #endif
 
     return newmode;
-#endif
 }
 
 

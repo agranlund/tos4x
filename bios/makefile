@@ -176,7 +176,12 @@ default:
 	@echo	'RAM sets "systype": 0 rom, 1 ram (default $(RAM))'
 
 # Objects not affected by country or machine switches
-OBJ = dsp\dsp.o spsound\spsound.o prtblk.o xinout.o memtest.o vtg.o version.o
+ifeq '$(RAVEN)' '1'
+VID = vtg_rv.o
+else
+VID = vtg.o
+endif
+OBJ = dsp\dsp.o spsound\spsound.o prtblk.o xinout.o memtest.o $(VID) version.o
 
 allbios: allbios.$R$M$C
 allbios.$R$M$C:	startup.$R$M dmaread.o$M clock.o$M \
@@ -188,9 +193,11 @@ allbios.$R$M$C:	startup.$R$M dmaread.o$M clock.o$M \
 
 # Compiler dependent objects
 vtg.o: vtg.c
-	lcc -c -D_BIOS=1 -DSPARROW=$(MSP) -DRAVEN=$(RAVEN) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
+	lcc -c -D_BIOS=1 -DSPARROW=$(MSP) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
+vtg_rv.o: vtg_rv.c
+	lcc -c -D_BIOS=1 -DSPARROW=$(MSP) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
 vdivtg.o: vtg.c
-	lcc -c -DSPARROW=$(MSP) -DRAVEN=$(RAVEN) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
+	lcc -c -DSPARROW=$(MSP) -r0 -m3 $(COPT) $(CMOD) -o $@ $<
 
 #
 # Independent objects
