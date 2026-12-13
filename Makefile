@@ -3,6 +3,7 @@ CROSSTOS ?= ../raven/sw/purec/src/crosstos
 TOOLS    ?= tools/atari
 LST      ?= tools/tos404.lst
 OUT      ?= out
+BIN      ?= bin
 CC       ?= cc
 RAVEN    ?= 1
 
@@ -12,8 +13,9 @@ TOSRUN  := $(abspath $(OUT))/bin/tosrun
 ROMIMG  := $(abspath $(OUT))/bin/romimg
 PRGIMG  := $(abspath $(OUT))/bin/prgimg
 
-ROMPRG_OUT	:= $(OUT)/tos.prg
-ROMIMG_OUT	:= $(OUT)/tos.img
+ROMPRG_OUT	:= $(BIN)/tos404.prg
+ROMIMG_OUT	:= $(BIN)/tos404.img
+AESPRG_OUT	:= $(BIN)/aes340.prg
 
 export LC_ALL := C
 export TOS_ROOT_PATH := $(W)
@@ -40,7 +42,7 @@ ifile = "$$(find $(W)/$(1) -maxdepth 1 -iname '$(2)' | head -1)"
 srcs = $(shell find $(1) -type f)
 
 .PHONY: all check clean
-all: $(ROMIMG_OUT) $(ROMPRG_OUT)
+all: $(ROMIMG_OUT) $(ROMPRG_OUT) $(AESPRG_OUT)
 
 # ------------------------------------------------------------
 # host tools
@@ -74,7 +76,7 @@ $(ROMIMG): tools/romimg.c | $(OUT)/bin
 $(PRGIMG): tools/prgimg.c | $(OUT)/bin
 	$(CC) -O2 -Wall -o $@ $<
 
-$(OUT)/obj $(OUT)/bin:
+$(OUT)/obj $(OUT)/bin $(BIN):
 	mkdir -p $@
 
 # ------------------------------------------------------------
@@ -158,10 +160,13 @@ $(OUT)/aes.done: $(OUT)/root.done $(call srcs,aes)
 	$(call tosmake,aes,$(PATH_LC),C:\INC\,-f makeprg,aes)
 	touch $@
 
+$(AESPRG_OUT): $(OUT)/aes.done | $(BIN)
+	cp $(call ifile,aes,usa.prg) $@
+
 # ------------------------------------------------------------
 # ROM
 # ------------------------------------------------------------
-$(ROMIMG_OUT): $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(ROMIMG) $(call srcs,rom)
+$(ROMIMG_OUT): $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes.done $(ROMIMG) $(call srcs,rom) | $(BIN)
 	@echo ROM; rm -f $(LOG)/rom.log
 	$(call stage,rom,rom)
 	cp $(call ifile,bios,allbios.owu) $(W)/rom/ALLBIOS.OWU
@@ -176,7 +181,7 @@ $(ROMIMG_OUT): $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes
 # ------------------------------------------------------------
 # ROM as program
 # ------------------------------------------------------------
-$(ROMPRG_OUT): $(OUT)/tos.img $(PRGIMG)
+$(ROMPRG_OUT): $(ROMIMG_OUT) $(PRGIMG) | $(BIN)
 	$(call tosmake,rom,$(PATH_LC),C:\INC\,romload.prg,rom)
 	$(PRGIMG) $(call ifile,rom,romload.prg) $< $@
 
