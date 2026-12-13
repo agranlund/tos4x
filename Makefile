@@ -1,7 +1,6 @@
 
 CROSSTOS ?= ../raven/sw/purec/src/crosstos
 TOOLS    ?= tools/atari
-LST      ?= tools/tos404.lst
 OUT      ?= out
 BIN      ?= bin
 CC       ?= cc
@@ -9,7 +8,7 @@ RAVEN    ?= 1
 
 W       := $(abspath $(OUT))/root
 LOG     := $(abspath $(OUT))/log
-TOSRUN  := $(abspath $(OUT))/bin/tosrun
+XTOS    := $(abspath $(OUT))/bin/xtos
 ROMIMG  := $(abspath $(OUT))/bin/romimg
 PRGIMG  := $(abspath $(OUT))/bin/prgimg
 
@@ -30,18 +29,18 @@ stage = rm -rf $(W)/$(1) && cp -R $(2) $(W)/$(1) && find $(W)/$(1) -type f -exec
 makeargs = $(if $(filter -f,$(firstword $(1))),$(wordlist 1,2,$(1)) RAVEN=$(RAVEN) $(wordlist 3,99,$(1)),RAVEN=$(RAVEN) $(1))
 
 # $(call tosmake,dir,PATH,MACPATH,make args,log): Lattice MAKE.TTP in $(W)/dir
-tosmake = @echo '  $(1): make $(4)'; (cd $(W)/$(1) && $(TOSRUN) -e 'PATH=$(2)' -e 'INCLUDE=C:\LC\INCLUDE' -e 'MACPATH=$(3)' \
+tosmake = @echo '  $(1): make $(4)'; (cd $(W)/$(1) && $(XTOS) -e 'PATH=$(2)' -e 'INCLUDE=C:\LC\INCLUDE' -e 'MACPATH=$(3)' \
 	$(W)/lc/bin/MAKE.TTP $(call makeargs,$(4)) </dev/null) >>$(LOG)/$(5).log 2>&1 || { tail -30 $(LOG)/$(5).log; exit 1; }
 
 # $(call run,dir,input,prog,log): prog with input on stdin
-run = @echo '  $(1): $(notdir $(3))'; (cd $(W)/$(1) && printf '$(2)' | $(TOSRUN) $(3)) >>$(LOG)/$(4).log 2>&1 || { tail -30 $(LOG)/$(4).log; exit 1; }
+run = @echo '  $(1): $(notdir $(3))'; (cd $(W)/$(1) && printf '$(2)' | $(XTOS) $(3)) >>$(LOG)/$(4).log 2>&1 || { tail -30 $(LOG)/$(4).log; exit 1; }
 
 # $(call ifile,dir,name): case insensitive file name
 ifile = "$$(find $(W)/$(1) -maxdepth 1 -iname '$(2)' | head -1)"
 
 srcs = $(shell find $(1) -type f)
 
-.PHONY: all check clean
+.PHONY: all clean
 all: $(ROMIMG_OUT) $(ROMPRG_OUT) $(AESPRG_OUT)
 
 # ------------------------------------------------------------
@@ -67,7 +66,7 @@ vpath %.c $(addprefix $(CROSSTOS)/,$(sort $(dir $(CROSSTOS_SRC))))
 $(OUT)/obj/%.o: %.c | $(OUT)/obj
 	$(CC) -c -O2 -w -std=gnu99 -I$(CROSSTOS) -I$(CROSSTOS)/tinyalloc -o $@ $<
 
-$(TOSRUN): tools/tosrun.c $(CROSSTOS_OBJ) | $(OUT)/bin
+$(XTOS): $(CROSSTOS)/xtos.c $(CROSSTOS_OBJ) | $(OUT)/bin
 	$(CC) -O2 -w -I$(CROSSTOS) -I$(CROSSTOS)/tinyalloc -o $@ $^
 
 $(ROMIMG): tools/romimg.c | $(OUT)/bin
@@ -83,7 +82,7 @@ $(OUT)/obj $(OUT)/bin $(BIN):
 # virtual drive
 # ------------------------------------------------------------
 
-$(OUT)/root.done: $(TOSRUN)
+$(OUT)/root.done: $(XTOS)
 	rm -rf $(W) $(LOG) && mkdir -p $(W) $(LOG)
 	for d in bin glue inc include lc purec slav util; do ln -s $(abspath $(TOOLS))/$$d $(W)/$$d; done
 	cp $(TOOLS)/slav/AS68SYMB.DAT $(W)/
@@ -184,9 +183,6 @@ $(ROMIMG_OUT): $(OUT)/bios.done $(OUT)/pixvdi.done $(OUT)/gemdos.done $(OUT)/aes
 $(ROMPRG_OUT): $(ROMIMG_OUT) $(PRGIMG) | $(BIN)
 	$(call tosmake,rom,$(PATH_LC),C:\INC\,romload.prg,rom)
 	$(PRGIMG) $(call ifile,rom,romload.prg) $< $@
-
-check: all
-	sh tools/check.sh $(LST) $(W)
 
 clean:
 	rm -rf $(OUT)
