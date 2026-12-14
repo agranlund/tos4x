@@ -545,6 +545,7 @@ run_it( file, tail, graphic, setdir, code, limit )
 		 */
 		Debug5("NEWDESK saving windows\r\n");
 		save_inf(FALSE, NULL);
+		wind_set( 0, WF_NEWDESK, 0, 0, 0, 0 );
 		free_windows();
 		free( lp_start );		/* free string buffer	*/
 		free( appnode );		/* free app buffer	*/
@@ -583,6 +584,9 @@ run_it( file, tail, graphic, setdir, code, limit )
 		read_inf();
 		q_inf();
 		open_def();
+		wind_set( 0, WF_NEWDESK, (WORD)((LONG)background >> 16L),
+			(WORD)((LONG)background & 0x0000FFFFL), 0, 0 );
+		do_redraw( 0, &full, 0 );
 		Debug5("NEWDESK after restoring windows\r\n");
 #if 0
 		/* not need sine we do a save_/read_inf */
