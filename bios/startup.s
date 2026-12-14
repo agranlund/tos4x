@@ -3406,7 +3406,7 @@ y91dpi:	pea	(sp)
 *   Besides, it's not annoyingly slow on TT, as it is on ST/STe.
 *
 
-.if systype == ram
+.if (systype == ram) | RAVEN
 crcstride	equ	0	; no CRC computation if you're in RAM
 .else
 .if TT
