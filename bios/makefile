@@ -11,12 +11,17 @@
 # bios is affected by machine and country.
 # flop, dmaread and clock are affected by the machine switch only.
 # rwabs.c is affected by machine, too: for SPARROW it gets USE_DISK_CHANGE.
-# startup is affected by machine and systype.
+# startup is affected by machine, systype and MTOS.
 
 # Look at the `default:' target, or type 'make' for usage information.
 
 ifndef RAVEN
 RAVEN=1
+endif
+
+# MultiTOS AES flag, sets `MTOS' (startup.s: version 5.00 instead of 4.04)
+ifndef MTOS
+MTOS=0
 endif
 
 # Country codes
@@ -128,7 +133,7 @@ endif
 # Finally, set assembler and compiler flags from the above
 # -----------------------------------------------------------------------
 ASFLAGS = -S38 -D=country=$(CNUM) -D=systype=$(RAM) \
-	-D=TT=$(MTT) -D=SPARROW=$(MSP) -D=STPAD=$(MPD) \
+	-D=TT=$(MTT) -D=SPARROW=$(MSP) -D=STPAD=$(MPD) -D=MTOS=$(MTOS) \
 	-D=RAVEN=$(RAVEN)
 
 CDEF = -DUSE_DISK_CHANGE=$(DCHANGE) -DRAVEN=$(RAVEN)
