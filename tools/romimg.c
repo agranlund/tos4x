@@ -1,6 +1,7 @@
 /*
  * aln -a output to TOS image
- * usage: romimg abs img size [banks]   $FF padding + CRC-16
+ * usage: romimg [-p prg] abs img size [banks]   $FF padding + CRC-16
+ * -p: prg appended after text+data (glue2 romprg)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,12 +25,20 @@ int main(int argc, char **argv)
 {
     unsigned char h[28], *img;
     unsigned short crc[8] = { 0 };
-    unsigned long len, size, end, i;
-    int banks = argc > 4 ? atoi(argv[4]) : 1;
+    unsigned long len, plen = 0, size, end, i;
+    const char *prg = NULL;
+    int banks;
     FILE *f;
 
+    if (argc > 2 && !strcmp(argv[1], "-p")) {
+        prg = argv[2];
+        argc -= 2;
+        argv += 2;
+    }
+    banks = argc > 4 ? atoi(argv[4]) : 1;
+
     if (argc < 4 || argc > 5 || banks < 1 || banks > 8) {
-        fprintf(stderr, "usage: romimg abs img size [banks]\n");
+        fprintf(stderr, "usage: romimg [-p prg] abs img size [banks]\n");
         return 2;
     }
     if (!(f = fopen(argv[1], "rb")) || fread(h, 1, 28, f) != 28 || h[0] != 0x60 || h[1] != 0x1b) {
@@ -49,6 +58,15 @@ int main(int argc, char **argv)
         return 1;
     }
     fclose(f);
+    if (prg) {
+        if (!(f = fopen(prg, "rb")) || fseek(f, 0, SEEK_END) || (plen = ftell(f)) == 0 || len + plen > end ||
+            fseek(f, 0, SEEK_SET) || fread(img + len, 1, plen, f) != plen) {
+            fprintf(stderr, "romimg: can't add %s\n", prg);
+            return 1;
+        }
+        fclose(f);
+        len += plen;
+    }
     memset(img + len, 0xff, end - len);
     for (i = 0; i < end; i++)
         crc[i % banks] = crc16(crc[i % banks], img[i]);

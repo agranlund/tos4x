@@ -530,6 +530,7 @@ bootcolor	equ	$fff		; WHITE for production ROMs
 	.globl	osconf			; equate imported from BIOS.S
 	.globl	_bconmap		; (soon-obsolete) XBIOS call
 	.globl	endos, the_magic	; ashes of the build process
+	.globl	romprg			; PRG appended to the image
 	.globl	_dmaread,_dmawrite	; for booting
 
 	.globl	_date,_time		; GEMDOS date and time
@@ -3406,7 +3407,7 @@ y91dpi:	pea	(sp)
 *   Besides, it's not annoyingly slow on TT, as it is on ST/STe.
 *
 
-.if (systype == ram) | RAVEN
+.if 1
 crcstride	equ	0	; no CRC computation if you're in RAM
 .else
 .if TT
@@ -3429,6 +3430,7 @@ crcstride	equ	2
 * because otherwise there's no chance to hit ALT to go to ST LOW.)
 
 .if crcstride
+.globl	romsize
 .if (TT == 0)
 	cmp.l	#EIGHTY_SECONDS,_hz_200
 	bhs	crcdone			; skip if we've been alive a while
@@ -3438,7 +3440,7 @@ crcstride	equ	2
 .if STPAD
 	move.l	#(256*1024)-2,d7	; PAD roms, 256Kb
 .else
-	move.l	#(512*1024)-2,d7	; Sparrow ROMs, 512Kb
+	move.l	#romsize-2,d7		; single chip, romsize from glue2
 .endif
 .else
 	move.l	#(128*1024)-2,d7	; else checksum 128KB per chip
@@ -3694,6 +3696,7 @@ st_3:	move.b	(a0)+,(a1)+		; copy a byte
 	move.b	_bootdev,d0		; compute drive#, and shove it
 	add.b	#'A',d0			; into the env string at the
 	move.b	d0,(a2)			; appropriate spot
+	bsr	romexec			; run embedded rom program if exists (Mint kernel)
 	pea	the_env			; push address of enviroment string
 	pea	nullenv			; no arguments
 
@@ -3721,6 +3724,72 @@ st_x:	move.w	#$4b,-(sp)		; function = exec
 *-
 	jmp	reseth			; back to the beginning...
 
+
+*+
+* romexec: run the PRG appended to the image by romimg -p, if any
+*-
+romexec:
+	lea	romprg,a3
+	cmp.w	#$601a,(a3)
+	bne	rx_x
+	pea	the_env			; env
+	pea	nullenv(pc)		; tail
+	move.l	22(a3),-(sp)		; hflags = prgflags
+	move.w	#7,-(sp)		; create PSP with hflags
+	move.w	#$4b,-(sp)
+	trap	#1
+	lea	16(sp),sp
+	tst.l	d0
+	bmi	rx_x
+	move.l	d0,a4			; a4 -> PSP
+	lea	256(a4),a1
+	move.l	a1,8(a4)		; p_tbase
+	move.l	2(a3),d0
+	move.l	d0,12(a4)		; p_tlen
+	add.l	d0,a1
+	move.l	a1,16(a4)		; p_dbase
+	move.l	6(a3),d1
+	move.l	d1,20(a4)		; p_dlen
+	add.l	d1,a1
+	move.l	a1,24(a4)		; p_bbase
+	move.l	10(a3),28(a4)		; p_blen
+	add.l	d1,d0			; text+data
+	lea	28(a3),a0
+	move.l	8(a4),a1
+rx_cp:	move.b	(a0)+,(a1)+
+	subq.l	#1,d0
+	bne	rx_cp
+	move.l	10(a3),d0		; clear bss
+	beq	rx_rl
+rx_cb:	clr.b	(a1)+
+	subq.l	#1,d0
+	bne	rx_cb
+rx_rl:	tst.w	26(a3)			; absflag
+	bne	rx_go
+	add.l	14(a3),a0		; skip symbols
+	move.l	(a0)+,d0		; first fixup
+	beq	rx_go
+	move.l	8(a4),d1
+	move.l	d1,a1
+	add.l	d0,a1
+rx_fx:	add.l	d1,(a1)
+rx_nx:	moveq	#0,d0
+	move.b	(a0)+,d0
+	beq	rx_go
+	cmp.b	#1,d0
+	bne	rx_ad
+	add.w	#254,a1
+	bra	rx_nx
+rx_ad:	add.l	d0,a1
+	bra	rx_fx
+rx_go:	clr.l	-(sp)
+	move.l	a4,-(sp)		; PSP
+	pea	nullenv(pc)
+	move.w	#6,-(sp)		; go, free on exit
+	move.w	#$4b,-(sp)
+	trap	#1
+	lea	16(sp),sp
+rx_x:	rts
 
 *+
 * Default enviroment string

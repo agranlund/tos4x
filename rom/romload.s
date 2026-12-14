@@ -7,7 +7,13 @@ RVINVAL		equ	$b4		; mmu_Invalid(log,size)
 RVFLUSH		equ	$b8		; mmu_Flush()
 RVPDESC		equ	$bc		; mmu_GetPageDescriptor(log)
 ROMFLG		equ	$0f		; readonly, writethrough
-ROMSIZE		equ	$80000
+ROMSIZE		equ	ROMKB*1024
+
+.if ROMSIZE>$80000
+NMAPS		equ	2
+.else
+NMAPS		equ	4
+.endif
 
 	.text
 start:
@@ -55,7 +61,7 @@ cookie:
 ; target address in logical ram
 	move.w	#$2700,sr
 	move.l	$5a4.w,d0			; _ramtop
-	sub.l	#ROMSIZE,d0			; last mb
+	sub.l	#ROMSIZE,d0
 	move.l	d0,ram_log
 
 ; copy rom
@@ -90,7 +96,7 @@ lowram:
 
 ; map logical $e00000
 	lea		maps,a5
-	moveq	#4-1,d6
+	moveq	#NMAPS-1,d6
 map:
 	pea		ROMFLG
 	pea		ROMSIZE
@@ -127,8 +133,10 @@ exit:
 maps:
 	dc.l	$00e00000
 	dc.l	$ffe00000
+.if NMAPS=4
 	dc.l	$00e80000
 	dc.l	$ffe80000
+.endif
 
 	.bss
 	.even
