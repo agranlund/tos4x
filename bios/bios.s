@@ -3123,6 +3123,7 @@ ttscu1		equ	$ffff8e09
 .if RAVEN
 	move.w	#1,maptabsize.w		; mfp only
 .else
+.if (SPARROW == 0)
 	moveq	#1,d0			; pre-load d0 for STPLUS
 	move.l	sp,a1
 	move.l	$8,a2
@@ -3133,6 +3134,7 @@ mapierr:
 	move.l	a1,sp
 	move.l	a2,$8
 	move.w	d0,maptabsize.w		; set maptabsize to the right value
+.endif
 .endif
 .endif
 
