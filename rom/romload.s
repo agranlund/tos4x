@@ -19,6 +19,10 @@ NMAPS		equ	4
 start:
 	move.l	4(sp),a5			; basepage
 	lea		stacktop,sp
+	move.l	$10(a5),d0			; image: img_data to end of data
+	add.l	$14(a5),d0
+	sub.l	#img_data,d0
+	move.l	d0,img_len
 	move.l	$c(a5),d0			; text + data + bss + basepage
 	add.l	$14(a5),d0
 	add.l	$1c(a5),d0
@@ -64,10 +68,22 @@ cookie:
 	sub.l	#ROMSIZE,d0
 	move.l	d0,ram_log
 
-; copy rom
+; fill with $ff, copy rom
 	move.l	d0,a1
-	lea		img_data,a0
+	moveq	#-1,d1
 	move.l	#ROMSIZE/16-1,d0
+fill:
+	move.l	d1,(a1)+
+	move.l	d1,(a1)+
+	move.l	d1,(a1)+
+	move.l	d1,(a1)+
+	dbra	d0,fill
+
+	move.l	ram_log,a1
+	lea		img_data,a0
+	move.l	img_len,d0
+	lsr.l	#4,d0
+	subq.l	#1,d0
 copy:
 	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
@@ -141,6 +157,8 @@ maps:
 	.bss
 	.even
 ram_log:
+	ds.l	1
+img_len:
 	ds.l	1
 
 	ds.l	1024
