@@ -85,7 +85,7 @@ all:
 	@for a in $(if $(filter 1,$(RAVEN)),340) 410; do echo "== $(TARGET) AES=$$a"; \
 		$(MAKE) --no-print-directory AES=$$a || exit 1; done
 else ifeq ($(RAVEN),1)
-all: $(ROMIMG_OUT) $(ROMPRG_OUT) $(ROMMT_IMG) $(ROMMT_PRG) $(if $(filter 340,$(AES)),$(AESPRG_OUT))
+all: $(ROMIMG_OUT) $(ROMPRG_OUT) $(ROMMT_IMG) $(ROMMT_PRG) $(AESPRG_OUT)
 else
 all: $(if $(filter 410,$(AES)),$(ROMIMG_OUT) $(ROMMT_IMG))
 endif
