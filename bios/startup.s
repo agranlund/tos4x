@@ -399,7 +399,7 @@
 *
 *-
 
-* The switches TT, SPARROW, STPAD, systype, and country are now set
+* The switches TT, SPARROW, STPAD, MTOS, systype, and country are now set
 * on the command line.  switches.s contains rom/ram and country defines
 
 .include "switches.s"
@@ -421,8 +421,13 @@ ONLY_LONGFRAME	equ	TT
 * set the high byte of the version number based on the machine type
 
 .if SPARROW
+.if MTOS
+vershi		equ	$05
+verslo		equ	$00
+.else
 vershi		equ	$04
 verslo		equ	$04
+.endif
 .else
 
 .if TT
@@ -3729,9 +3734,45 @@ st_x:	move.w	#$4b,-(sp)		; function = exec
 * romexec: run the PRG appended to the image by romimg -p, if any
 *-
 romexec:
-	lea	romprg,a3
-	cmp.w	#$601a,(a3)
+	cmp.w	#$601a,romprg
 	bne	rx_x
+	move.l	(sp)+,autoret		; returns through au_dn, as _auto
+	lea	nullenv(pc),a0
+	move.l	a0,-(sp)
+	move.l	a0,-(sp)
+	move.l	a0,-(sp)
+	move.w	#5,-(sp)		; create PSP
+	move.w	#$4b,-(sp)
+	trap	#1
+	lea	16(sp),sp
+	move.l	d0,a0
+	move.l	#rxproc,8(a0)		; initial PC
+	pea	nullenv(pc)
+	move.l	d0,-(sp)
+	pea	nullenv(pc)
+	move.w	#4,-(sp)		; just-go
+	move.w	#$4b,-(sp)
+	trap	#1
+
+*+
+* rxproc: exec'd by romexec, like fauto: own stack, not _supstk
+*-
+rxproc:
+	clr.l	-(sp)
+	move.w	#$20,-(sp)		; Super(0)
+	trap	#1
+	addq	#6,sp
+	move.l	4(sp),a6		; a6 -> basepage
+	lea	$100(a6),sp
+	move.l	#$100,-(sp)
+	move.l	a6,-(sp)
+	clr.w	-(sp)
+	move.w	#$4a,-(sp)		; Mshrink
+	trap	#1
+	lea	12(sp),sp
+	tst.l	d0
+	bne	au_dn
+	lea	romprg,a3
 	pea	the_env			; env
 	pea	nullenv(pc)		; tail
 	move.l	22(a3),-(sp)		; hflags = prgflags
@@ -3740,7 +3781,7 @@ romexec:
 	trap	#1
 	lea	16(sp),sp
 	tst.l	d0
-	bmi	rx_x
+	bmi	au_dn
 	move.l	d0,a4			; a4 -> PSP
 	lea	256(a4),a1
 	move.l	a1,8(a4)		; p_tbase
@@ -3788,7 +3829,7 @@ rx_go:	clr.l	-(sp)
 	move.w	#6,-(sp)		; go, free on exit
 	move.w	#$4b,-(sp)
 	trap	#1
-	lea	16(sp),sp
+	bra	au_dn
 rx_x:	rts
 
 *+
