@@ -10,6 +10,8 @@
 /*	Fix at ap_trecd to fix the length  4/5/90	D.Mui		*/
 /*	Change at appl_exit	11/16/90 - 12/18/90	D.Mui		*/
 /*	Change at ap_rdwr for Mint OS	7/23/91		D.Mui		*/
+/*	Convert to Lattice C 5.51	2/25/93		C.Gee		*/
+/*	Force the use of prototypes					*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -26,33 +28,18 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <dispvars.h>
-#include <aesmint.h>
-#include <signal.h>
+#include "machine.h"
+#include "dispvars.h"
+#include "mintbind.h"
+#include "signal.h"
 
 #define TCHNG 0
 #define BCHNG 1
 #define MCHNG 2
 #define KCHNG 3
-
-EXTERN	WORD		w_tophandle();
-EXTERN	BYTE		*scasb();
-EXTERN	VOID		pdterm();
-EXTERN	PD		*systopd();
-EXTERN	BYTE		*rs_str();
-EXTERN	PD		*idtopd();
-EXTERN	PD		*fpdnm();
-EXTERN	WORD		tchange();
-EXTERN	WORD		bchange();
-EXTERN	WORD		mchange();
-EXTERN	WORD		kchange();
-EXTERN	WORD		justretf();
 
 EXTERN	WORD		spdid;
 EXTERN	WORD		cpdid;
@@ -125,7 +112,7 @@ ap_search( mode, name, type, paesid )
 
 
 
-#define AESVERSION	0x0400FFFFL
+#define AESVERSION	0x0410FFFFL
 
 
 /*	Check for AES id make sure there is no critcial		 	*/
@@ -140,16 +127,18 @@ ap_search( mode, name, type, paesid )
 	LONG	*l1;
 	WORD	*w1;	
 	PD	*p;
-	WORD	id;
 
-	w1 = l1 = pcrys_blk->cb_pglobal;
+	w1 = (WORD *)pcrys_blk->cb_pglobal;
+	l1 = (LONG *)pcrys_blk->cb_pglobal;
 	
 /*	p = (PD*)0;	*/
 
 	if ( l1[0] == AESVERSION )	/* check for AES signature */
 	  p = idtopd( w1[2] );
-	else
+	else if (gl_multi)
 	  p = systopd( (WORD)Pgetpid() );
+	else
+	  p = currpd;
 
 	if ( p )
 	{		/* Check to see if the new process is ready to run or	*/
@@ -199,8 +188,95 @@ ap_getinfo( mode, out1, out2, out3, out4 )
 
 	  case AI_LANG:		/* language info, etc */
 	    *out1 = st_lang;	/* which language */
+	    *out2 = 0;
+	    *out3 = 0;
+	    *out4 = 0;
 	    break;		/* we really should report more */
 
+	  case AI_E2:		/* general environment 2 */
+	    *out1 = (gl_multi) ? 1 : 0;		/* preemptive OS */
+	    *out2 = 1;		/* appl_find extensions supported */
+	    *out3 = 1;		/* appl_search supported */
+	    *out4 = 1;		/* rsrc_rcfix supported */
+	    break;
+	  case AI_E3:		/* more general environment */
+	    *out1 = 1;		/* objc_xfind supported */
+	    *out2 = 0;		/* objc_gclip supported */
+	    *out3 = 0;		/* menu_click supported */
+	    *out4 = 0;		/* shel_r/wdef supported */
+	    break;
+	  case AI_E4:		/* more general environment */
+	    *out1 = 1;		/* appl_read -1 reads only when data present */
+	    *out2 = 1;		/* shel_get(-1) supported */
+	    *out3 = 1;		/* menu_bar(-1) supported */
+	    *out4 = 0;		/* menu_bar(MENU_INSTL) supported */
+	    break;
+	  case AI_RES1:		/* reserved for Mag!X */
+	    *out1 = 0;
+	    *out2 = 0;
+	    *out3 = 0;
+	    *out4 = 0;
+	    break;
+	  case AI_MOUSE:	/* mouse info */
+	    *out1 = 1;		/* modes 258/269/260 supported */
+	    *out2 = 0;		/* mouse form preserved by OS */
+	    *out3 = 0;
+	    *out4 = 0;
+	    break;
+	  case AI_MENU:
+	    *out1 = 1;		/* submenus supported */
+	    *out2 = 1;		/* popup menus supported */
+	    *out3 = 1;		/* scrollable menus supported */
+	    *out4 = 1;		/* words 5/6/7 in MN_SELECTED valid */
+	    break;
+	  case AI_SHW1:		/* shel_write info */
+	    *out1 = 0x0f0a;	/* which shel_write modes are supported */
+	    if (!gl_multi) *out1 |= 0x1000;
+	    *out2 = 0;		/* shel_write(0) cancels old shel_write */
+	    *out3 = gl_multi;	/* shel_write(1) is a "chain" */
+	    *out4 = 1;		/* ARGV parameter passing supported */
+	    break;
+	  case AI_WIND:		/* window stuff */
+	    *out1 = 0x01ff;	/* new WF_ modes supported */
+	    *out2 = 0;		/* reserved */
+	    *out3 = 5;		/* new gadgets supported:
+					1 == iconifier
+					2 == bottomer
+					4 == shift+click to bottom a window
+					8 == "hot" close box
+				 */
+	    *out4 = 1;		/* wind_update check and set allowed */
+	    break;
+	  case AI_MSG:
+	    *out1 = 0x03fe;  /* messages supported
+				bit 0: WM_NEWTOP message meaningful
+				bit 1: WM_UNTOPPED message sent
+				bit 2: WM_ONTOP message sent
+				bit 3: AP_TERM message sent
+				bit 4: MultiTOS shutdown and resolution change
+				       messages supported
+				bit 5: AES sends CH_EXIT
+				bit 6: WM_BOTTOM message sent
+				bit 7: WM_ICONIFY message sent
+				bit 8: WM_UNICONIFY message sent
+				bit 9: WM_ALLICONIFY message sent
+			      */
+	    *out2 = 0;		/* more messages */
+	    *out3 = 1;		/* WM_ICONIFY message gives coordinates */
+	    *out4 = 0;
+	    break;
+	  case AI_OBJ:
+	    *out1 = 1;		/* 3D gadgets use objc_flags */
+	    *out2 = 1;		/* objc_sysvar version */
+	    *out3 = 1;		/* Speedo fonts in TEDINFO */
+	    *out4 = 0;		/* reserved for Mag!X */
+	    break;
+	  case AI_FORM:
+	    *out1 = 0;		/* flying dialogs supported */
+	    *out2 = 0;		/* keyboard tables supported */
+	    *out3 = 0;		/* returning last cursor position */
+	    *out4 = 0;		/* reserved */
+	    break;
 	  default:
 	    ret = FALSE;	
 	}
@@ -221,6 +297,8 @@ ap_init( pglobal )
 	Debug1( " Comtail is " );
 	Debug1( currpd->p_wtail );
 	Debug1( "\r\n" );
+	Debug1( "PID is=" ); Ndebug1(currpd->p_pid); 
+	Debug1( "\r\n" );
 
 	if ( currpd->p_state == PS_ZOMBIE )
 	  currpd->p_state = PS_RUN;
@@ -231,7 +309,7 @@ ap_init( pglobal )
 
 	LWSET(pglobal+4, currpd->p_pid);
 	LWSET(pglobal+20, gl_nplanes);
-	LLSET(pglobal+22, currpd);
+	LLSET(pglobal+22, (LONG)currpd);
 					/* Max character height	*/
 	LWSET(pglobal+26, gl_ws.ws_chmaxh );
 					/* Min character height	*/
@@ -240,9 +318,11 @@ ap_init( pglobal )
 	if ( ( currpd->p_type & AESAPP ) && ( currpd != scr_pd ) )
 	{				/* Just in case some app may	*/
 					/* does appl_init several times	*/	
+	 
 	  wm_update(1);
 	  if ( w_tophandle( currpd ) == -1 )
 	  {
+	    Debug1("appl_init() doing openphanwin\r\n");
 	    openphanwind( currpd );
 	    send_ctrl( currpd, 4 );
 	  }
@@ -264,12 +344,17 @@ ap_exit( p, pcrys_blk )
 
 	if ( p->p_pid == cpdid )	/* release critical control */
 	  cpdid = -1;
+	if (!gl_multi)
+		close_accs();
 
+	wm_update(1);			/* swap_next can change windows */
 	swap_next( p, FALSE );	
+	wm_update(0);
 
-	l1 = pcrys_blk->cb_pglobal;
+	l1 =(LONG *) pcrys_blk->cb_pglobal;
 	
 	l1[0] = 0x0L;	/* erase aes signature */
+Debug1("End of appl_exit()\r\n");
 	return( TRUE );
 }
 
@@ -287,8 +372,8 @@ ap_term( id )
 	{
 	  if ( !(p->p_type & AESSYSTEM) && ( p->p_state != PS_DEAD ) )
 	  {
-	    i = (UWORD)(p->p_sysid);	  
-	    forkq( pdterm, i << 16 );
+	    i = (LONG)(p->p_sysid);	  
+	    forkq( ( WORD(*)())pdterm, i << 16L );
 /*	    if ( p == currpd )
 	      p->p_state = PS_DEAD;
 */
@@ -332,7 +417,7 @@ rd_inmsg( length, buffer )
 	{
 	  if ( !rd_mymsg( buffer ) )
 	  {
-	    if ( !rd_wmmsg( currpd, buffer ) )
+	    if ( !rd_wmmsg( currpd, ( WORD *)buffer ) )
 	      return( FALSE );
 	  }
 	  return( TRUE );
@@ -392,7 +477,7 @@ a_1:
 	    l.qpb_cnt = length;
 	    l.qpb_buf = pbuff;
 
-	    msk = iasync( code, &l );
+	    msk = iasync( code, ( LONG )&l );
 
 	    if ( msk == -1 )
 	      return( TRUE );
@@ -402,13 +487,18 @@ a_1:
 	      Debug1( currpd->p_name );
 	      Debug1( "make Ap_rdwr need to wait\r\n" );	
 				/* everything is OK	*/
-	      mwait( msk );	/* wait for event	*/
+ 	      mwait( msk );	/* wait for event	*/
 	      aret( msk );
 	      return( TRUE );
+	    } else {
+	      Debug1("msk == 0\r\n");
 	    }
+	  } else {
+	    Debug1("idtopd failed\r\n");
 	  }
 	}
 
+	Debug1("ap_rdwr returns FALSE\r\n");
 	return( FALSE );		/* something is wrong	*/
 }	
 
@@ -425,7 +515,7 @@ rd_mymsg( buffer )
 	  Debug7( "Rd_mymsg buffer is " );
 	  Ndebug7( buffer );
 	  Ndebug7( &currpd->p_message[1] );
-	  LBCOPY( buffer, &currpd->p_message[1], EV_BUFSIZE ); 
+	  LBCOPY( buffer, ( BYTE *)&currpd->p_message[1], EV_BUFSIZE ); 
 	  currpd->p_message[0] = 0;	/* message is sent	*/
 	  return( TRUE );
 	}
@@ -449,8 +539,8 @@ ap_find( pname )
 	if ( !pname )
 	  return( currpd->p_pid );	
 
-	loword = (long)pname & 0x0000FFFFL;
-	hiword = ( (long)pname & 0xFFFF0000L ) >> 16;
+	loword = (WORD)((long)pname & 0x0000FFFFL);
+	hiword = (WORD)(( (long)pname & 0xFFFF0000L ) >> 16);
 
 	if ( hiword == 0xFFFF )		/* Look for AES Id */
 	{
@@ -492,16 +582,16 @@ ap_tplay(pbuff, length, scale)
 	FPD		f;
 	LONG		ad_f;
 
-	ad_f = &f;
+	ad_f = (LONG)(&f);
 
-	Syield();			/* dispatch everybody	*/
+	yieldcpu();				/* dispatch everybody	*/
 
 	gl_play = FALSE;
 
 	for(i=0; i<length; i++)
 	{
 						/* get an event to play	*/
-	  LBCOPY(ad_f, pbuff, sizeof(FPD));
+	  LBCOPY( ( BYTE *)ad_f, ( BYTE *)pbuff, sizeof(FPD));
 	  pbuff += sizeof(FPD);
 						/* convert it to machine*/
 						/*   specific form	*/
@@ -516,21 +606,21 @@ ap_tplay(pbuff, length, scale)
 	    case MCHNG:
 	        if (!gl_play)	/* diconnect the cursor from VDI	*/
 		{		/* until the playing is done		*/
-		  i_lptr1( justretf, 0x0 );	
-	  	  gsx_ncode(CUR_VECX, 0x0L);
-	  	  m_lptr2( &drwaddr );	
-		  i_lptr1( justretf, 0x0 );	/* not interrupt of mouse */
-		  gsx_ncode(MOT_VECX, 0x0L);    /* movement		  */
-		  m_lptr2( &gl_store );
+		  i_lptr1( (LONG)justretf );
+	  	  gsx_ncode(CUR_VECX, 0x0, 0x0 );
+	  	  m_lptr2( ( LONG )&drwaddr );	
+		  i_lptr1( (LONG)justretf );	/* not interrupt of mouse */
+		  gsx_ncode(MOT_VECX, 0x0, 0x0 );    /* movement		  */
+		  m_lptr2( ( LONG )&gl_store );
 		}
-		f.f_code = &mchange;
+		f.f_code = ( WORD(*)())&mchange;
 		gl_play = TRUE;	      
 		break;
 	    case BCHNG:
-		f.f_code = &bchange;
+		f.f_code = ( WORD(*)())&bchange;
 		break;
 	    case KCHNG:
-		f.f_code = &kchange;
+		f.f_code = ( WORD(*)())&kchange;
 		break;
 	  }
 						/* play it		*/
@@ -539,15 +629,16 @@ ap_tplay(pbuff, length, scale)
 
 						/*  let someone else	  */
 						/*  hear it and respond   */
-	  Syield();
+	   yieldcpu();
+
 	}
 
 	if (gl_play)				/* connect back the mouse */
 	{
 	  i_lptr1( drwaddr );	
-	  gsx_ncode(CUR_VECX, 0x0L);
-	  i_lptr1( gl_store, 0x0 );	
-	  gsx_ncode(MOT_VECX, 0x0L);
+	  gsx_ncode(CUR_VECX, 0x0, 0x0 );
+	  i_lptr1( (LONG)gl_store );	
+	  gsx_ncode(MOT_VECX, 0x0, 0x0 );
 	  gl_play = FALSE;
 	}
 
@@ -564,45 +655,46 @@ ap_trecd(pbuff, length)
 {
 	REG WORD		i;
 	REG LONG		code;
-	    BYTE		*trash;	
+	    BYTE		*trash;
+	REG WORD		oldsr;
 						/* start recording in	*/
 						/*   forker()		*/
-	cli();
+	oldsr = spl7();
 	gl_recd = TRUE;
 	gl_rlen = length;
 	gl_rbuf = pbuff;
-	sti();
+	spl(oldsr);
 	  					/* 1/10 of a second	*/
 						/*   sample rate	*/
 	while( gl_recd )
 	  ev_timer(100L);
 						/* done recording so	*/
 						/*   figure out length	*/
-	cli();
+	oldsr = spl7();
 	gl_recd = FALSE;
 	length = length - gl_rlen;		/* Fixed 4/5/90		*/
 	gl_rlen = 0;
 /*	length = ((WORD)(gl_rbuf - pbuff)) / sizeof(FPD);	*/
 	gl_rbuf = 0x0L;
-	sti();
+	spl(oldsr);
 						/* convert to machine	*/
 						/*   independent 	*/
 						/*   recording		*/
 	for(i=0; i<length; i++)
 	{
 	  code = 0x0L;
-	  trash = LLGET(pbuff);
-	  if(trash == &tchange)
+	  trash = (BYTE *)(LLGET(pbuff));
+	  if(trash == (BYTE *)(&tchange))
 	  {
 	    code = TCHNG;		/*    WORD is changed to LONG	*/
 /*	    LLSET(pbuff+sizeof(LONG *), LLGET(pbuff+sizeof(LONG *)) * 
 			gl_ticktime);	*/
 	  }
-	  if(trash == &mchange)
+	  if(trash == (BYTE *)(&mchange))
 	    code = MCHNG;
-	  if(trash == &kchange)
+	  if(trash == (BYTE *)(&kchange))
 	    code = KCHNG;
-	  if(trash == &bchange)
+	  if(trash == (BYTE *)(&bchange))
 	    code = BCHNG;
 	  LLSET(pbuff, code);
 	  pbuff += sizeof(FPD);

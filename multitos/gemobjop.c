@@ -1,31 +1,4 @@
 /*
-*************************************************************************
-*			Revision Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: f:\multitos/RCS/gemobjop.c,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 1993/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: gemobjop.c,v $
-*  Revision 1.2  1993/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
-* Revision 2.2  89/04/26  18:25:38  mui
-* TT
-* 
-* Revision 2.1  89/02/22  05:28:31  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.1  88/06/02  12:34:38  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
-
-/*
 *	GEMOBJOP.C
 *
 *	-------------------------------------------------------------
@@ -41,6 +14,8 @@
 *	Reg Opt		03/08/85 - 03/09/85	Derek Mui
 *	Change at ob_sst for extended type	7/7/92	Minna Lai
 *	Remove extended type stuff	1/12/93 Eric Smith
+*	02/16/93	cjg	Converted to Lattice C 5.51
+*	02/23/93	cjg	Force the use of prototypes 
 */
 
 /*	-----------------------------------------------------------
@@ -50,12 +25,12 @@
 *	All Rights Reserved
 *	-----------------------------------------------------------
 */	
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <vdidefs.h>
+#include "machine.h"
+#include "objaddr.h"
+#include "vdidefs.h"
 
 #define	TED_THICKNESS	22
 
@@ -74,7 +49,7 @@ ob_sst(tree, obj, pspec, pstate, ptype, pflags, pt, pth)
 	LONG		tree;
 	WORD		obj;
 	REG LONG	*pspec;
-	WORD		*pstate, *pxtype, *ptype;
+	WORD		*pstate, *ptype;
 	REG WORD	*pflags;
 	GRECT		*pt;
 	WORD		*pth;
@@ -82,7 +57,7 @@ ob_sst(tree, obj, pspec, pstate, ptype, pflags, pt, pth)
 	REG WORD	th;
 	REG OBJECT	*tmp;
 
-	tmp = OB_NEXT(obj);
+	tmp = ( OBJECT *)OB_NEXT(obj);
 
 	pt->g_w = tmp->ob_width;	/* set user grect width */
 	pt->g_h = tmp->ob_height;	/* set user grect height */
@@ -140,7 +115,7 @@ ob_sst(tree, obj, pspec, pstate, ptype, pflags, pt, pth)
 everyobj(tree, this, last, routine, startx, starty, maxdep)
 	REG LONG		tree;
 	REG WORD		this, last;
-	WORD		(*routine)();
+	WORD		(*routine)( LONG, WORD, WORD, WORD );
 	WORD		startx, starty;
 	WORD		maxdep;
 {

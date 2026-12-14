@@ -1,5 +1,7 @@
 /*	DESKVDI.C		12/10/91	Derek Mui	*/
 /*	Fixed at d_xline to set line style	6/9/92	D.Mui	*/
+/*	Separated Desktop from AES		3/31/93 C.Gee	*/
+/*	Added d_v_hardcopy()			3/31/93 C.Gee	*/
 
 /************************************************************************/
 /*	New Desktop for Atari ST/TT Computer				*/
@@ -7,8 +9,21 @@
 /*	Copyright 1989,1990 	All Rights Reserved			*/
 /************************************************************************/
 
-#include <portab.h>
-#include <vdidefs.h>
+#include "portab.h"
+#include "vdidefs.h"
+#ifdef TEXT
+/* vdidefs.h uses "TEXT" in a different way than deskdefi.h does */ 
+#undef TEXT
+#endif
+#include "pdesk.h"
+#include "pmisc.h"
+
+#ifdef TEXT
+/* we avoid confusion between deskdefi.h and vdidefs.h by not using
+ * TEXT anywhere in this file
+ */
+#undef TEXT
+#endif
 
 MLOCAL WORD	control[12];
 MLOCAL WORD	intin[256];
@@ -27,7 +42,7 @@ EXTERN	WORD	v_handle;
 d_ncode()
 {
 	control[6] = v_handle;
-	desk_vdi( pc );
+	desk_vdi( (LONG *)pc );
 }
 
 
@@ -43,6 +58,7 @@ d_v_style( style )
 	control[3] = 1;
 	d_ncode();		
 }
+
 
 
 /*	Set user defined polyline style	*/
@@ -64,12 +80,12 @@ d_v_pline( number, points )
 	WORD	number;
 	WORD	*points;
 {
-	pc[2] = points;
+	pc[2] = (LONG *) points;
 	control[0] = POLYLINE;
 	control[1] = number;
 	control[3] = 0;
 	d_ncode();
-	pc[2] = ptsin;
+	pc[2] = (LONG *) ptsin;
 }
 
 
@@ -127,7 +143,7 @@ d_setattr( mode, color )
 
 /* desktop open virtual workstation	*/
 
-	WORD
+	VOID
 desk_vopnvwk( handle, resolution, ptr )
 	WORD	*handle;
 	WORD	resolution;
@@ -144,12 +160,12 @@ desk_vopnvwk( handle, resolution, ptr )
 	control[0] = 100;
 	control[1] = 0;
 	control[3] = 11;
-	pc[0] = control;
-	pc[1] = intin;
-	pc[2] = ptsin;
-	pc[3] = intout;
-	pc[4] = ptsout;
-	desk_vdi( pc );
+	pc[0] = (LONG *) control;
+	pc[1] = (LONG *) intin;
+	pc[2] = (LONG *) ptsin;
+	pc[3] = (LONG *) intout;
+	pc[4] = (LONG *) ptsout;
+	desk_vdi( (LONG *)pc );
 	*handle = control[6];
 	*ptr = intout;
 }
@@ -217,14 +233,14 @@ vs_clip( clip_flag, pxyarray )
 	control[0] = 129;
 	control[1] = 2;
 	control[3] = 1;
-	pc[2] = pxyarray;
+	pc[2] = (LONG *) pxyarray;
 	d_ncode();
-	pc[2] = ptsin;
+	pc[2] = (LONG *) ptsin;
 }
 
 
 	VOID
-v_clsvwk( )
+d_v_clsvwk( )
 {
 	control[0] = 101;
 	control[1] = 0;
@@ -242,15 +258,15 @@ d_vro_cpyfm( mode, xyarray, psrc, pdst )
 	LONG	*ptr;
 
 	intin[0] = mode;
-	ptr = &control[7];	
-	ptr[0] = psrc;
-	ptr[1] = pdst;
-	pc[2] = xyarray;
+	ptr = (LONG *) &control[7];	
+	ptr[0] = (LONG) psrc;
+	ptr[1] = (LONG) pdst;
+	pc[2] = (LONG *) xyarray;
 	control[0] = 109;
 	control[1] = 4;
 	control[3] = 1;
 	d_ncode();
-	pc[2] = ptsin;
+	pc[2] = (LONG *) ptsin;
 }
 
 
@@ -265,4 +281,158 @@ vq_chcells( row, col )
 	d_ncode();
 	*row = intout[0];
 	*col = intout[1];
+}
+
+	WORD	
+d_v_load_fonts()
+{
+	control[0] = 119;
+	control[1] = 0;
+	control[3] = 1;
+	intin[0] = 0;
+	d_ncode();
+	return intout[0];
+}
+	VOID	
+d_v_unload_fonts()
+{
+	control[0] = 120;
+	control[1] = 0;
+	control[3] = 1;
+	intin[0] = 0;
+	d_ncode();
+}
+
+
+	WORD
+d_v_font_name( i, name, fsmflag )
+	WORD	i;
+	BYTE	*name;
+	WORD	*fsmflag;
+{
+	intin[0] = i;
+	control[0] = 130;
+	control[1] = 0;
+	control[3] = 1;
+	d_ncode();
+
+	for ( i = 1; i <=32; i++ )
+	  *name++ = (BYTE)intout[i];
+
+	*fsmflag = intout[33];
+	return( intout[0] );
+}
+
+	WORD
+d_vqt_width(c, w, ld, rd)
+	WORD	c;
+	WORD 	*w, *ld, *rd;
+{
+	intin[0] = c;
+	control[0] = 117;
+	control[1] = 0;
+	control[3] = 1;
+	d_ncode();
+
+	*w = ptsout[0];
+	*ld = ptsout[2];
+	*rd = ptsout[4];
+	return intout[0];
+}
+
+	WORD
+d_vqt_attributes( attrib )
+	WORD	*attrib;
+{
+	control[0] = 38;
+	control[1] = 0;
+	control[3] = 0;
+	d_ncode();
+	attrib[0] = intout[0];
+	attrib[1] = intout[1];
+	attrib[2] = intout[2];	
+	attrib[3] = intout[3];
+	attrib[4] = intout[4];
+	attrib[5] = intout[5];
+	attrib[6] = ptsout[0];
+	attrib[7] = ptsout[1];
+	attrib[8] = ptsout[2];
+	attrib[9] = ptsout[3];
+}
+
+	WORD
+d_v_setfont(font)
+WORD	font;
+{
+	intin[0] = font;
+	control[0] = 21;
+	control[1] = 0;
+	control[3] = 1;
+	d_ncode();
+	return intout[0];
+}
+
+	WORD
+d_vst_point(point, chw, chh, cew, ceh)
+WORD	point;
+WORD	*chw, *chh, *cew, *ceh;
+{
+	intin[0] = point;
+	control[0] = 107;
+	control[1] = 0;
+	control[3] = 1;
+	d_ncode();
+	*chw = ptsout[0];
+	*chh = ptsout[1];
+	*cew = ptsout[2];
+	*ceh = ptsout[3]; 
+	return intout[0];
+}
+
+	WORD
+d_vst_arbpt(point, chw, chh, cew, ceh)
+WORD	point;
+WORD	*chw, *chh, *cew, *ceh;
+{
+	intin[0] = point;
+	control[0] = 246;
+	control[1] = 0;
+	control[3] = 1;
+	d_ncode();
+	*chw = ptsout[0];
+	*chh = ptsout[1];
+	*cew = ptsout[2];
+	*ceh = ptsout[3]; 
+	return intout[0];
+}
+
+	WORD
+d_vst_height(h, chw, chh, cew, ceh)
+WORD	h;
+WORD	*chw, *chh, *cew, *ceh;
+{
+	ptsin[0] = 0;
+	ptsin[1] = h;
+	control[0] = 12;
+	control[1] = 1;
+	control[3] = 0;
+	d_ncode();
+	*chw = ptsout[0];
+	*chh = ptsout[1];
+	*cew = ptsout[2];
+	*ceh = ptsout[3]; 
+	return intout[0];
+}
+ 	
+
+
+/*	Hard Copy */
+	VOID
+d_v_hardcopy( VOID )
+{
+	control[0] = 5;
+	control[1] = 0;
+	control[3] = 0;
+	control[5] = 17;
+	d_ncode();
 }

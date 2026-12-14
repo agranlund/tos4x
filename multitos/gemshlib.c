@@ -30,6 +30,8 @@
 /*	Fix at sh_envrn for overshooting the buffer	3/13/92	D.Mui	*/ 
 /*	Shel_write will look for PATH if current file not found		*/
 /*	3/24/92						D.Mui		*/
+/*	Convert to Lattice C 5.51	02/12/93	C.Gee		*/
+/*	Force to use prototypes		02/22/93	C.Gee		*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -46,60 +48,31 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <gemdos.h>
-#include <message.h>
-#include <aesmint.h>
-#include <gemlib.h>
-#include <rslib.h>
-#include <signal.h>
-#include <gemusa.h>
+#include "machine.h"
+#include "objaddr.h"
+#include "dispvars.h"
+#include "gemdos.h"
+#include "message.h"
+#include "osbind.h"
+#include "aesmint.h"
+#include "rslib.h"
+#include "signal.h"
+#include "gemusa.h"
 
-EXTERN	PD	*idesk();
-EXTERN	BYTE	*strcpy();
-EXTERN	WINDOW	*wm_top();
-EXTERN	WORD	strcmp();
-EXTERN	BYTE	*scasb();
-EXTERN	WORD	dos_open();
-EXTERN	BYTE	*r_slash();
-EXTERN	PD	*sndcli();
-EXTERN	BYTE	*dos_xalloc();
-EXTERN	BYTE	*runaes();
-EXTERN	PD	*idtopd();
-EXTERN	VOID	desktop();
-EXTERN	VOID	rundesk();
-EXTERN	UWORD	strlen();
-EXTERN	WORD	fm_error();
-EXTERN	VOID	dos_exec();			/* in DOS.C		*/
 EXTERN	LONG	trap();
-EXTERN	VOID	dos_dta();
-EXTERN	WORD	dos_sfirst();
-EXTERN	WORD	cli();				/* in DOSIF.A86		*/
-EXTERN	WORD	sti();
-EXTERN	WORD	takeerr();
-EXTERN	WORD	giveerr();
-EXTERN	WORD	retake();
-EXTERN	WORD	gsx_graphic();
-EXTERN	WORD	gsx_wsclose();
-EXTERN	WORD	gsx_malloc();
-EXTERN	WORD	gsx_mfree();
-EXTERN	BYTE	*rs_str();
-EXTERN	BYTE	*fs_back();
-EXTERN	PD	*get_pd();
-EXTERN	WORD	runpgm();
 
 EXTERN	WORD	gl_rschange;
 EXTERN	UWORD	a_rezword;
 EXTERN	UWORD	b_rezword;
+EXTERN	WORD	gl_multi;
 EXTERN	WORD	gl_width;
 EXTERN	WORD	gl_height;
 EXTERN	WORD	gl_handle;
+EXTERN	WORD	biosfd;
+EXTERN	WORD	consfd;
 EXTERN	USERBLK	*aesDDD;			/* in GSXIF.C		*/
 EXTERN	LONG	gl_vdo;
 EXTERN	WORD	gl_restype;
@@ -131,6 +104,8 @@ EXTERN	WORD	awinp[];
 
 EXTERN	WORD	gl_nplanes;		/* in APGSXIF.C */
 
+EXTERN	WORD	spdid;
+
 GLOBAL	WORD	envsize;
 GLOBAL	BYTE	*ad_envrn;
 GLOBAL	BYTE	*ad_shcmd;		/* Shell command buffer	*/
@@ -138,10 +113,27 @@ GLOBAL	BYTE	*ad_shtail;		/* Shell command tail	*/
 GLOBAL	LONG	ad_path;
 GLOBAL	WORD	sh_iscart;		/* cart program 	*/
 GLOBAL	WORD	sh_graphic;
+GLOBAL	WORD	sh_accflag;		/* Used for sh_draw to not redraw whole */
+					/* screen when launching Accs.		*/
+					/* See sendcli() in gemcli.c		*/
 
+GLOBAL	WORD	sh_inwrite;		/* Only for single tasking mode!	*/
+					/* Flag set when application other than	*/
+					/* the DESKTOP did a sh_write. If flag	*/
+					/* set sh_write will launch specified	*/
+					/* application after the current prg.	*/
+					/* terminated. This flag is also tested	*/
+					/* in swap_next() in GEMDISP.C. This is */
+					/* done to prevent the menu bar to 	*/
+					/* change to the DESKTOP's menu bar	*/
+					/* during the process of launching the	*/
+					/* next application.			*/
+					
 BYTE		sh_xpath[CMDLEN];		/* auxially path buffer	*/
 BYTE		sh_xtail[CMDLEN];
 WORD		sh_xisgem;
+
+PD		*saveshpd;			/* used in sh_exec() */
 
 GLOBAL	WORD	shutdown;	/* system in shutdown mode	    */
 GLOBAL	WORD	reschid;	/* process that requests res chg */
@@ -217,7 +209,7 @@ sh_len( path )
 
 	len1 = sh_len( ad_envrn );
 
-	if ( addr = dos_xalloc( (LONG)( len + len1 + strlen( file ) 
+	if ( addr = ( BYTE *)dos_xalloc( (LONG)( len + len1 + strlen( file ) 
 				+ strlen( ARGV ) + 8 ), 3 ) ) 
 	{
 	  tail[0] = 0x7F;
@@ -250,8 +242,9 @@ sys_reschange( res )
 	WORD	res;
 {
 	if ( res == gl_restype )
+	{
 	  return( FALSE );	
-
+	}
 	gl_restype = res;
 	gl_rschange = TRUE;
 	return( TRUE );
@@ -280,13 +273,36 @@ sh_reschg( mode, res )
 	  if ( ( !mode ) && ( res != gl_restype ) )
 	    ret = sys_reschange( res );
 	}
-
 	if ( ret )
 	  reschid = currpd->p_pid;
 
 	return( ret );
 }
 
+/*
+ * close all accessories
+ */
+	VOID
+close_accs()
+{
+	PD *p1;
+	WORD code = 0;	/* dunno if this is right */
+
+	p1 = plr;
+	while( p1 )
+	{
+	  if ( (p1->p_type & AESACC) && currpd != p1 )
+	  {
+	    
+	    wm_clspd( p1, TRUE ); 	  
+	    ap_sendmsg( AC_CLOSE, p1->p_pid, p1->p_accid, p1->p_accid, 
+			code, 0, 0 );	    
+	  }
+	  p1 = p1->p_thread;
+	}
+	all_run();
+	accwait();
+}
 
 /*	Set the system into shutdown mode
 *	isgem -1 to check to see if the current process can do shut down
@@ -433,14 +449,18 @@ sh_broadcast( sender, message )
 sh_draw( lcmd )
 	BYTE	*lcmd;
 {
-	REG	LONG	tree;
-	WORD	c;
+ 	REG	LONG	tree;
 
 	gsx_sclip( &gl_rscreen );
 	upperstr( lcmd );
 	tree = ad_stdesk;
-	LLSET( LLGET(OB_SPEC(TITLE)), lcmd );
-	ob_draw( tree, ASCREEN, MAX_DEPTH );
+	LLSET( LLGET(OB_SPEC(TITLE)), ( LONG )lcmd );
+
+	if (gl_multi || sh_accflag)
+		ob_draw( tree, ASCREEN, MAX_DEPTH );
+	else
+		ob_draw( tree, 0, MAX_DEPTH );
+
 }
 
 
@@ -465,6 +485,24 @@ sh_draw( lcmd )
 	return( ++pname );
 }
 
+#if 0
+	VOID
+execBP( PD *p, BYTE *basepage )
+{
+	WORD i;
+	WORD pid = p->p_pid;
+
+	i = dos_pexec(6, 0L, basepage, 0L);
+Debug7("Back from pexec()\r\n");
+        if ( !forkq( (WORD(*)())pdterm, ( ((LONG)pid)<<16 ) | i ) )  
+  	{
+	  Debug1( "Failed to register terminate\r\n" );
+	}
+Debug7("Back from forkq()\r\n");
+}
+#else
+extern VOID execBP(BYTE *, BYTE *);
+#endif
 
 /*	New routine to launch an application	*/
 
@@ -473,15 +511,18 @@ sh_fork( program, tail, envrn )
 	BYTE	*program,*tail,*envrn;
 {
 	PD	*p;
-	WORD	i;
+	LONG	i;
 	BYTE	*bptr;
 	BYTE	savechr;
+	WORD	msgbuf[8];
 
 	if ( p = get_pd( sh_name( program ), AESAPP ) )
 	{
 	  Debug1( "Shel exec -> " );
 	  Debug1( program );
 	  Debug1( "\r\n" );
+
+	  p->p_ppid = currpd->p_pid;	  
 
 	  Debug1( "Tail length -> " );
 	  Ndebug1( (LONG)tail[0] );
@@ -495,13 +536,13 @@ sh_fork( program, tail, envrn )
 	  else
 	    Debug1( "No tail\r\n" );
 
-	  Debug1( "Environment: -> " );
+	  Debug7( "Environment: -> " );
 
 	  bptr = envrn;
 	  while( *bptr )
 	  {
-	    Debug1( bptr );	
-	    Debug1( "\r\n" );
+	    Debug7( bptr );	
+	    Debug7( "\r\n" );
 	    i = strlen( bptr ) + 1;
 	    bptr += i;
 	  }
@@ -516,19 +557,48 @@ sh_fork( program, tail, envrn )
 	  savechr = tail[CMDLEN-1];
 	  tail[CMDLEN-1] = 0;
 		
-	  i = dos_pexec( 100, program, tail, envrn );
-
-	  tail[CMDLEN-1] = savechr;
-
-	  if ( ( p->p_sysid = i ) < 0 )	/* fail */
+	  if (gl_multi)
 	  {
-	    Debug1( "Dos_pexec fails\r\n" );
+    	    i = dos_pexec( 100, program, tail, envrn );
+	  }
+	  else
+	  {
+	    Debug1("Free memory: "); Ndebug1((LONG)dos_xalloc(-1L, 3));
+	    i = dos_pexec( 3, program, tail, envrn );
+	  }
+	  tail[CMDLEN-1] = savechr;
+	  Debug1( "After dos_exec\r\n" );
+
+	  if ( i < 0L )	/* fail */
+	  {
+	    Debug1( "Dos_pexec fails: error code " );
+	    Ndebug1( i );
 	    unlink_pd( &alr, p );
 	    free_pd( p );
 	  }
 	  else
 	  {
-	    p->p_ppid = currpd->p_pid;	  
+	    if (gl_multi)
+	      p->p_sysid = (WORD)i;
+	    else
+	    {
+	/* schedule the child's execution */
+		Debug1( "sh_fork: doing pstart\r\n" );
+		pstart(p, (BYTE *)execBP, (BYTE *)i);
+		Debug1( "sh_fork: after pstart, going into while loop now\r\n" );
+	/* now wait for the child to finish */
+		if (saveshpd != NULL)
+			shellpd = saveshpd;	/* see HACK alert in sh_exec */
+
+		if (!(currpd->p_type & AESSYSTEM)) {
+			do {			/* wait for child to finish */
+				ev_mesag( (BYTE *) msgbuf );
+			} while (msgbuf[0] != CH_EXIT);
+		}
+		Debug1( "sh_fork: after while loop\r\n" );
+		all_run();	/* Make sure SCREEN runs first to */
+				/* update the menu bar. */
+	    }
 	    return( p->p_pid );
 	  }
 	}
@@ -540,16 +610,15 @@ sh_fork( program, tail, envrn )
 /*	Set the default shell background	*/
 
 	VOID
-sh_background()
+sh_background( VOID )
 {
 	WORD		i;
 	WORD		*wptr;
-	PARMBLK		*par;
 	REG OBJECT	*obj;
 						/* get st_desk ptr	*/
 	rs_gaddr(ad_sysglo, R_TREE, SCREEN, &ad_stdesk);
 
-	obj = ad_stdesk;
+	obj = ( OBJECT *)ad_stdesk;
 
 	for( i = 0; i < 3; i++ )
 	  obj[i].ob_width = gl_width;
@@ -560,11 +629,10 @@ sh_background()
 
 	if ( aesDDD )			/* user defined background	*/
     	{
-	  par = (PARMBLK*)aesDDD->ub_parm;
-	  wptr = &par->pb_parm;
+	  wptr = (WORD *) (&((USERBLK *)aesDDD)->ub_parm);
 	  *wptr = gl_handle;	
       	  obj[0].ob_type = G_USERDEF;	
-      	  obj[0].ob_spec = aesDDD;		
+      	  obj[0].ob_spec = ( LONG )aesDDD;		
     	}	
 	else
 	{
@@ -589,10 +657,11 @@ sh_background()
 sh_read(pcmd, ptail)
 	LONG		pcmd, ptail;
 {
-	LBCOPY(pcmd, ad_shcmd, CMDLEN);
-	LBCOPY(ptail, ad_shtail, CMDLEN);
+	LBCOPY( ( BYTE *)pcmd, ad_shcmd, CMDLEN);
+	LBCOPY( ( BYTE *)ptail, ad_shtail, CMDLEN);
 	return(TRUE);
 }
+
 
 
 /*	Exec a file	*/
@@ -611,12 +680,14 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 	UWORD		length;
 	BYTE		*dptr;	/* ++ERS 12/10/92 */
 
+
 	ret = 0;		/* return code, assuming failed  */
 
-	if ( doex & 0xFF00 )	/* extended mode	*/
+	if (doex & 0xEF00)	/* extended mode: note 0x1000 doesn't require
+				   the other extensions	*/
 	{
-	  ptr = pcmd;		/* This is the file name */
-	  pcmd = ptr[0];
+	  ptr = ( LONG *)pcmd;		/* This is the file name */
+	  pcmd = ( BYTE *)ptr[0];
 	}
 
 	/* We will allow the application caller to pass in command tail		*/
@@ -631,7 +702,7 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 	  if ( length = strlen( &ptail[1] ) )
 	  {
 	    length += 2;	/* two more for leading byte and NULL	*/		
-	    if ( newaddr = dos_xalloc( (LONG)length, 0x03 ) )
+	    if ( newaddr = ( BYTE *)dos_xalloc( (LONG)length, 0x03 ) )
 	      ad_shtail = newaddr; 	
 	    else
 	      return( FALSE );	
@@ -698,7 +769,7 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 	if ( !( doex & 0x0400 ) )
 	   dos_setdir( ad_shcmd, 0 );
 
-	if ( doex & 0xFF00 )	/* if high byte is set */
+	if (doex & 0xFF00) /* if high byte is set */
 	{
 	  if ( doex & 0x0100 )	/* set memory limit	*/
 	    Psetlimit( 3, ptr[1] );
@@ -708,9 +779,9 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 	    if ( ptr[3] )
 	    {
 	      Debug1( "1 Set default dir at " );
-	      Debug1( ptr[3] ); 	
+	      Debug1( (BYTE *)ptr[3] ); 	
 	      Debug1( "\r\n" );	
-	      dos_setdir( ptr[3], 1 );
+	      dos_setdir( ( BYTE *)ptr[3], 1 );
 	    }
 	    else
 	    {
@@ -722,7 +793,7 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 	  }
 
 	  if ( doex & 0x0800 )	/* set environment path	*/
-	    envrn = ptr[4];
+	    envrn = ( BYTE *)ptr[4];
 	}
 
 
@@ -742,14 +813,90 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
  
 	switch( doex & 0x00FF )
 	{
+
 	  case 1:
 	  case 2:
+	
 	    if ( isgem )		/* run graphic program */
-	      ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+	    {
+	      if (gl_multi == 0)
+	      {
+		/*
+		 *  Only the desktop can launch programs instantly
+		 *  (doex & 0x1000). Other programs will have to exit
+		 *  before they can launch another program.
+		 *  --> This is true only for single tasking mode.
+		 */
+		if (doex & 0x1000) {
+			/* H A C K   A L E R T ! ! !
+			 * If you launch a DESK.PRG from the ROM
+			 * desktop you want it to return to 
+			 * DESK.PRG after you ran an application.
+			 * With mode 0x1000 we can assume that
+			 * the currpd is the desktop (DESK.PRG).
+			 * So with setting shellpd to currpd we
+			 * make sure that the swap_next in appl_exit
+			 * will bring us back to DESK.PRG.
+			 * Without the hack, we would get back to 
+			 * the ROM desktop since shellpd still
+			 * points to it.
+			 */
+			saveshpd = shellpd;	/* save old shell pd */
+			shellpd = currpd;	/* HACK !!! */
+			shellpd->p_type |= AESSHELL;
+
+			close_accs();
+			mn_bar(0x0L, 0x200);
+			/*sh_background(); *no needed* */
+			set_desk(scr_pd);
+		        sh_draw( sh_name(ad_shcmd) );
+
+			ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+			/*
+			 * What's going on?
+			 * In old TOS, an application had to exit before
+			 * an application was launched using shel_write. 
+			 * Even the desktop exited. Now in the single
+			 * tasking version of MultiTOS the desktop stays
+			 * resident and launches appl. using mode 0x1000.
+			 * If an application like EasyDraw does a shel_write
+			 * we just set a flag (sh_inwrite). When it exits and
+			 * we come back from sh_fork and sh_inwrite is set,
+			 * we do a sh_fork again, launching the appl. the exited
+			 * appl. wanted to launch using sh_write. If sh_inwrite
+			 * is not set we simply return to the desktop.
+			 * Roger?
+			 */ 	
+			while (sh_inwrite) {
+			        sh_draw( sh_name(ad_shcmd) );
+				mn_bar(0x0L, 0x200);
+				sh_inwrite = FALSE;
+				ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+			}	
+		} else {
+			sh_inwrite = TRUE;
+		}
+		wm_update(1);
+		swap_next( currpd, TRUE );
+		w_drawchange(&gl_rscreen, NIL, NIL);
+		wm_update(0);
+	      } else {
+		ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+	      }
+	    }
 	    else			/* run tos program	*/
 	    {
-		
 
+	      if (gl_multi == 0)
+	      {
+		close_accs();
+		sh_toalpha();
+		ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+		sh_tographic();
+		gr_arrow( aesid );
+		w_drawchange(&gl_rscreen, NIL, NIL);
+		break;
+	      }
 	      if ( ( handle = dos_open( "u:\\pipe\\tosrun", 2 ) ) >= 0 )
 	      {				/* put in dir path	*/
 
@@ -770,7 +917,7 @@ sh_exec( doex, isgem, isargv, pcmd, ptail )
 ss_3:		  D.g_loc2[0] = dos_gdrv();
 		  D.g_loc2[1] = ':';
 		  D.g_loc2[2] = '\\';
-		  dos_gdir( D.g_loc2[0] + 1, &D.g_loc2[2] );
+		  dos_gdir( D.g_loc2[0] + 1, ( LONG )&D.g_loc2[2] );
 		  D.g_loc2[0] += 'A';		  
 		  Debug1( "3 Set dir " );
 		  Debug1( &D.g_loc2[0] );
@@ -811,21 +958,20 @@ ss_3:		  D.g_loc2[0] = dos_gdrv();
 	      }
 	      else
 	      {
-	        sh_envrn( &cptr, TOSRUN );	
+	        sh_envrn( ( LONG *)&cptr, TOSRUN );	
 	        if ( cptr )				
 	        {
-#if 1
 /*
  * Copy the old ad_shcmd over into the first argument
  * slot; to do this, we need to create a new command
  * tail: ERS 12/10/92
  */
 		   length += strlen( ad_shcmd ) + 3;
-		   dptr = dos_xalloc( (LONG)length, 0x03 );
+		   dptr = ( BYTE *)dos_xalloc( (LONG)length, 0x03 );
 		   if (!dptr)
 		     return( FALSE );
 		   bfill( length, 0, dptr );
-		   dptr[0] = 0xFF;
+		   dptr[0] = ( BYTE )0xFF;
 		   strcpy( ad_shcmd, &dptr[1] );
 		   if ( ad_shtail[0] )
 		   {
@@ -834,16 +980,16 @@ ss_3:		  D.g_loc2[0] = dos_gdrv();
 		   }
 		   ad_shtail = dptr;
 		   if ( newaddr )
-		     dos_free( newaddr );
+		     dos_free( ( LONG )newaddr );
 		   newaddr = dptr;
+
 		   if ( changed )
 		   {
-		     dos_free( envrn );
+		     dos_free( ( LONG )envrn );
 		     envrn = ad_envrn;
 		     changed = FALSE;
 		   }
-		   LBCOPY( ad_shcmd, cptr, CMDLEN );
-#endif
+ 		   LBCOPY( ad_shcmd, cptr, CMDLEN );
 		   if ( !changed )
 		   {
 		     if ( ad_shtail[0] )
@@ -872,7 +1018,11 @@ ss_3:		  D.g_loc2[0] = dos_gdrv();
 	    break;
 
 	  case 3:	/* launch accessory */
-	    if ( mn_addr->ob_tail < mn_maxitem )
+	    if ( !gl_multi && !(currpd->p_type & (AESSYSTEM|AESSHELL)) )
+	    {
+	      Debug1("Single tasking ACC launch not permitted\r\n");
+	    }
+	    else if ( mn_addr->ob_tail < mn_maxitem )
 	    {
 	      if ( p = sndcli( ad_shcmd, ad_shtail, envrn, FALSE ) )
 	      {
@@ -884,10 +1034,20 @@ ss_3:		  D.g_loc2[0] = dos_gdrv();
 		Debug1( "Sh_exec 3 fails\r\n" );
 	    }
 	    break;
+	  case 13:	/* start softload desktop in single tasking mode */
+		if (!gl_multi) {
+			mn_bar(0x0L, 0x200);
+			/*sh_background();*/
+			set_desk(scr_pd);
+			sh_draw( sh_name(ad_shcmd) );
+			ret = sh_fork( ad_shcmd, ad_shtail, envrn );
+		}
+		break;
+
 	}
 
 	if ( changed )
-	  dos_free( envrn );
+	  dos_free( ( LONG )envrn );
 
 	if ( doex & 0x0100 )
 	  Psetlimit( 3, 0x0L );
@@ -901,7 +1061,7 @@ ss_3:		  D.g_loc2[0] = dos_gdrv();
 ex_exit:
 	if ( newaddr )
 	{
-	  dos_free( newaddr );	
+	  dos_free( ( LONG )newaddr );	
 	  ad_shtail = &D.s_tail[0];	/* reset the command tail buffer */	
 	}  	
 
@@ -910,7 +1070,8 @@ ex_exit:
 /* Don't stay in the subdirectory, or else the kernel will think that
  * the directory is busy: ++ ERS 12/21/92
  */
-	dos_chdir("\\");
+	if (gl_multi)
+	    dos_chdir( (LONG)"\\");
 
 	return( ret );
 }
@@ -941,6 +1102,9 @@ ex_exit:
       bit 1 = set Prenice
       bit 2 = set default directory
       bit 3 = set environment string
+      bit 4 = undocumented feature for desktop to 
+	      launch programs in single tasking mode 
+	      (Desktop will stay resident!!!)
 
 	and so on up to 8 settings
 
@@ -969,6 +1133,7 @@ ex_exit:
     9 Message informer
 
    10 Send message to AES	
+
 */
 
 	WORD
@@ -979,7 +1144,7 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	WORD		i;
 	WORD		*wptr;
 	WORD		buffer[8];
-	PD		*p;
+	WORD sa_rezword, sb_rezword, s_restype;
 
 	switch( doex & 0x00FF )
 	{
@@ -987,6 +1152,7 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	  case 1:
 /*	  case 2:	*/
 	  case 3:
+
 	    if ( !shutdown )
 	    {
 /*	      Debug1( "Shel_write " );
@@ -1010,11 +1176,27 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	    {
 	      case 0:
 	      case 1:
+		sa_rezword = a_rezword;
+		sb_rezword = b_rezword;
+		s_restype = gl_restype;
+
 	        if ( sh_shutdown( -1, 0 ) )	/* can we shutdown? */
 	        {				/* can we change res? */
      		  if ( sh_reschg( isover, isgem ) )/* do the shut down mode */
-	            return( sh_shutdown( 1, AP_RESCHG ) );		
-		}	
+		  {
+	            i = sh_shutdown( 1, AP_RESCHG );
+		    if (!i)
+		    {
+		      a_rezword = sa_rezword;
+		      b_rezword = sb_rezword;
+		      gl_restype = s_restype;
+		    }
+		    return i;
+		  }
+		}			/* res. chg. failed, restore old values */
+		a_rezword = sa_rezword;
+		b_rezword = sb_rezword;
+		gl_restype = s_restype;
 	    }
 
 	    return( FALSE );
@@ -1060,9 +1242,9 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	    if ( isgem == 0 )	/* Inquire size */
 	    {
 	      i = sh_len( ad_envrn );
-	      lbintoasc( (LONG)i, buffer );
+	      lbintoasc( (LONG)i, ( BYTE *)buffer );
 	      Debug7( "Sh_len -> " );
-	      Debug7( buffer );
+	      Debug7( (BYTE *)buffer );
 	      Debug7( "\r\n" );	
 	      return( i );
 	    }
@@ -1090,7 +1272,7 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	    return( 1 );
 	
 	  case 10:		/* Pass message to AES	*/
-	    wptr = pcmd;
+	    wptr = ( WORD *)pcmd;
 				/* abort the termination sequence */
 	    if ( wptr[0] == AP_TFAIL )
 	    {
@@ -1133,7 +1315,7 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 		if ( currpd->p_type & AESSHELL )/* shell go to sleep */
 		  shellpd = scr_pd;		/* swap the background */
 
-		swap_next( currpd, 0 );
+		swap_next( currpd, FALSE );
 	      }
 	    }	 	 	
 
@@ -1145,6 +1327,19 @@ sh_write(doex, isgem, isover, pcmd, ptail)
 	
 	    break;
 
+	  case 13:		/* start softload desktop in single tasking mode */
+	    if (!gl_multi && !shutdown )
+	    {
+	      i = sh_exec(doex,isgem,isover,pcmd,ptail);
+	      if ( !i )
+		Debug1( "Sh_exec fails\r\n" );
+
+	      return( i );
+	    }
+	    else
+	      break;
+
+		
 	  default:
 	    break;
 	}
@@ -1187,16 +1382,17 @@ sh_put( pdata, len )
 	
 	if ( len > D.s_size )
 	{
-	  if ( addr = dos_xalloc( (LONG)len, 3 ) )
+	  if ( addr = ( BYTE *)dos_xalloc( (LONG)len, 3 ) )
 	  {
-	    dos_free( D.s_save );
+	    dos_free( ( LONG )D.s_save );
 	    D.s_save = addr;
 	    D.s_size = len;
 	  }
 	  else
 	    return( FALSE );
+	} else {
+	  D.s_size = len;
 	}
-
 	LBCOPY( D.s_save, pdata, len );
 	return( TRUE );
 }
@@ -1208,13 +1404,15 @@ sh_put( pdata, len )
 */
 
 	WORD
-sh_tographic()
+sh_tographic( VOID )
 {
+	WORD oldsr;
+
 	sh_graphic = TRUE;
 
-	cli();
+	oldsr = spl7();
 	retake();				/* retake the gem trap	*/
-	sti();					/* and error trap	*/
+	spl(oldsr);				/* and error trap	*/
 						
 	gsx_graphic( TRUE );			/* convert to graphic	*/
 	gsx_sclip( &gl_rscreen );		/* set initial clip rect*/
@@ -1231,15 +1429,17 @@ sh_tographic()
 *	for the running of a DOS-based character application.
 */
 	WORD
-sh_toalpha()
+sh_toalpha( VOID )
 {
+	WORD oldsr;
+
 	sh_graphic = FALSE;
 
 	gr_arrow( aesid );			/* force mouse to arrow */
 
-	cli();
+	oldsr = spl7();
 	giveerr();				/* give up gem and 	*/
-	sti();					/* error trap		*/
+	spl(oldsr);				/* error trap		*/
 						
 	ratexit();				/* turn off the mouse	*/
 	gsx_mfree();				/* free the blt buffer	*/
@@ -1274,7 +1474,7 @@ REG	LONG		*ppath;		/* output pointer   */
 	  ;
 	  if( !(*byteptr) )			/* end of search string */
 	  {
-	    *ppath = chrptr;
+	    *ppath = ( LONG )chrptr;
 	    return;
 	  }
 	  else
@@ -1322,7 +1522,7 @@ sh_path( whichone, dp, pname, envrn )
 	if ( !temp )
 	  return( FALSE );
 
-	lp = temp;
+	lp = ( BYTE *)temp;
 
 /* This kludge, er, section of code maintains compatibility with
 *	the old style PATH=\0<path>\0, to support folks who run an auto-
@@ -1337,7 +1537,7 @@ sh_path( whichone, dp, pname, envrn )
 	      return( FALSE );			/* really null, so punt	*/
 	  }
 	  oldpath = TRUE;			/* it really is a path	*/
-	  lp = temp;				/* so munge the null	*/
+	  lp = ( BYTE *)temp;			/* so munge the null	*/
 	  *lp = ';';
         }
 /* end compatibility code ----------------				*/
@@ -1388,7 +1588,7 @@ sh_path( whichone, dp, pname, envrn )
 
 	WORD
 sh_search( routine )
-	REG	WORD	(*routine)();
+	REG	WORD	(*routine)( LONG );
 {
 	if ( routine )
 	  (*routine)( ad_path );
@@ -1418,9 +1618,9 @@ REG	BYTE		*pname;
 
 
 	savedta = trap( 0x2F );			/* Fgetdta()		*/
-	dos_dta( &D.g_dta[0] );			/* use this		*/
+	dos_dta( ( LONG )&D.g_dta[0] );		/* use this		*/
 
-	pname = sh_name( pspec );		/* get the file name	*/
+	pname = sh_name( ( BYTE *)pspec );	/* get the file name	*/
 	nstrcpy( pname, &tmpname[0], 13 );		/* copy it		*/
 
 	pname = sh_name( ad_shcmd );	/* first look in program's dir	*/
@@ -1428,25 +1628,25 @@ REG	BYTE		*pname;
 	pname = &tmpname[0];
 	if( path ) {  				/* if a path exists	*/
 
-	    LBCOPY( ad_path, ad_shcmd, path );	/* copy the path	*/
-	    LSTCPY( (ad_path+path), pname );	/* add the name		*/
+	    LBCOPY( ( BYTE *)ad_path, ad_shcmd, path );	/* copy the path	*/
+	    LSTCPY( ( BYTE *)(ad_path+path), pname );	/* add the name		*/
 	    found = sh_search( routine );	/* look for it		*/
 	}
 
 	if ( ( !found ) && ( pathsearch ) )
 	{				/* if not found there, look cwd	*/
 	    path = 0;
-	    strcpy( pspec, ad_path );
+	    strcpy( ( BYTE *)pspec, ( BYTE *)ad_path );
 	    do 
 	    {
 		found = sh_search( routine );
 		if( !found )
-		    path = sh_path( path, ad_path, pname, envrn );
+		    path = sh_path( path, ( BYTE *)ad_path, pname, envrn );
 	    } while( path && !found );	/* then in env paths		*/
 	}
 
 	if( found )				/* if file found	*/
-	  strcpy( ad_path, pspec );		/* return full filespec	*/
+	  strcpy( ( BYTE *)ad_path, ( BYTE *)pspec );	/* return full filespec	*/
 
 	dos_dta( savedta );			/* restore DTA		*/
 	return( found );
@@ -1465,10 +1665,10 @@ sh_spath( path )
 	BYTE	*path;
 {
 	REG BYTE	*start;
-	BYTE		*dest,*new,*p1,*p2;
+ 	BYTE		*dest,*new,*p1,*p2;
 	WORD		add;
 	UWORD		len;
-	int		size1,size,cursize;
+	int		size,cursize;
 	BYTE		temp;
 
 				/* Look for '=' */
@@ -1478,12 +1678,14 @@ sh_spath( path )
 
 	temp = *(p1+1);		/* is it to add or remove ? */	
 	add = ( temp ) ? TRUE : FALSE;
-	*(p1+1) = 0;
+	if (temp)
+	  *(p1+1) = 0;
 
 	len = strlen( path );
-	sh_envrn( &p2, path );
+	sh_envrn( ( LONG *)&p2, path );
 
-	*(p1+1) = temp;		/* restore the path	*/
+	if (temp)
+	  *(p1+1) = temp;		/* restore the path	*/
 
 	if ( !p2 )		/* if not found */
 	{
@@ -1531,7 +1733,7 @@ sh_spath( path )
 	{			/* not enough room */
 	  len = envsize + size + 1024;
 	  
-	  if ( !( new = dest = dos_xalloc( (long)len, 0x43 ) ) )
+	  if ( !( new = dest = ( BYTE *)(dos_xalloc( (long)len, 0x43 ) ) ))
 	    return( 0 );
 
 	  size = len;
@@ -1547,7 +1749,7 @@ sh_spath( path )
 	    start += len;
 	  }
 	
-	  dos_free( ad_envrn );
+	  dos_free( ( LONG )ad_envrn );
 	  ad_envrn = new; 
 	  envsize = size;
 	}
@@ -1570,10 +1772,15 @@ l_shell( buffer )
 	BYTE	*buffer;
 {
 	WORD	id;
+	WORD	mode;
 
 	if ( !shellpd )	/* Not launched */
 	{
-	  if ( id = sh_write( 0x0001, 1, 0, buffer, "" ) )
+	  if (gl_multi)
+		mode = 0x0001;
+	  else
+		mode = 0x000d;
+	  if ( id = sh_write(mode, 1, 0, buffer, "" ) )
 	  {
 	    sh_draw( buffer );
 	    shellpd = idtopd( id );
@@ -1608,7 +1815,7 @@ l_shell( buffer )
 	{
 	  if ( ( shellpd = get_pd( "NEWDESK", AESAPP|AESSHELL ) ) )
 	  {
-	    pstart( shellpd, &runaes, &desktop );
+	    pstart( shellpd, &runaes, ( BYTE *)&desktop );
 	    ps_rename( shellpd->p_sysid, "NEWDESK.", FALSE );
 	  }
 	  else
@@ -1635,7 +1842,7 @@ sh_pfind( file, envrn, search, pathname )
 	BYTE		*extptr;
 	WORD		ret,i,changed;
 
-	sh_envrn( &extptr, envrn );
+	sh_envrn( ( LONG *)&extptr, envrn );
 
 	if ( !extptr )		/* No environment	*/
 	  return( FALSE );
@@ -1689,7 +1896,7 @@ sh_pfind( file, envrn, search, pathname )
 	     Debug6( "Sh_pfind -> " );
 	     Debug6( file );
 	     Debug6( "\r\n" );
-	     ret = sh_find( file, (BYTE*)0, pathname, search );
+	     ret = sh_find( ( LONG )file, ( WORD(*)())0L, pathname, search );
 	   }
 
 	   if ( !ret )
@@ -1730,7 +1937,7 @@ sh_chktype( file, type )
 	while( ( exttable[j] ) && ( !ret ) )
 	{
 	  *type = j; 	
-	  sh_envrn( &temp, exttable[j++] );
+	  sh_envrn( ( LONG *)&temp, exttable[j++] );
 	  if ( !temp )
 	    return( FALSE );
 
@@ -1815,7 +2022,7 @@ sh_xfind( file, pathname )
 	  ptr++;
 	}
 
-	if ( !( ret = sh_find( file, (BYTE*)0, pathname, pathsearch ) ) )
+	if ( !( ret = sh_find( ( LONG )file, (WORD(*)())0L, pathname, pathsearch ) ) )
 	{
 	  i = 0;
 	  while( exttable[i] )

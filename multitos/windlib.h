@@ -1,6 +1,12 @@
 /*	WINDLIB.H	1991				Minna Lai		*/
 /*	Edited 		9/21/92				D.Mui			*/ 
 
+#ifndef _WINDLIB_H_
+#define _WINDLIB_H_
+
+#define WINICON_W	72
+#define WINICON_H	72
+
 #define WS_FULL 0
 #define WS_CURR 1
 #define WS_PREV 2
@@ -26,11 +32,18 @@
 #define LFARROW 0x0200
 #define RTARROW 0x0400
 #define HSLIDE	0x0800
+
+/* added 4/22/93 ERS; */
+/* changed from 0x1000 to 0x4000 for PC compatibility, 7/19/93 */
+/* (0x1000 is used under PC GEM for repeat fct on Close Box)   */
+#define SMALLER	0x4000
+
+#if 0
 /* Added Jul 23 91 for new window manager - ml. */
-#define MNBAR	0x1000
+#define MNBAR	0x2000
+#endif
 
-
-#define	TPARTS	(NAME|CLOSER|FULLER|MOVER)
+#define	TPARTS	(NAME|CLOSER|FULLER|MOVER|SMALLER)
 #define	VPARTS	(UPARROW|DNARROW|VSLIDE)
 #define	HPARTS	(LFARROW|RTARROW|HSLIDE)
 
@@ -55,8 +68,11 @@
 #define	W_RTARROW   16		/* horizontal slider right arrow */
 #define	W_HSLIDE    17		/* horizontal slider background */
 #define	W_HELEV	    18		/* horizontal slider thumb/elevator */
-#define	W_MNBAR	    19		/* menu bar (added Jul 23 91 - ml.) */
+#define W_SMALLER   19		/* iconifier */
 
+#ifdef MNBAR
+#define	W_MNBAR	    20		/* menu bar (added Jul 23 91 - ml.) */
+#endif
 
 /* Callers of totop() */
 
@@ -109,7 +125,19 @@
 #define WF_BEVENT	24	/* button event		*/
 #define WF_BOTTOM	25	/* set window to bottom	*/
 
+/* iconify feature added 930429 - hmk */
+#define WF_ICONIFY	26
+#define WF_UNICONIFY	27
+#define WF_UNICONIFYXYWH	28
+#define WF_ICONSLOT	29
+#define WF_TOOLBAR	30
+#define WF_FTOOLBAR	31
+#define	WF_NTOOLBAR	32
+
+
+#ifdef MNBAR
 #define	WF_MENUBAR	99
+#endif
 				/* arrow message	*/
 #define WA_UPPAGE 	0
 #define WA_DNPAGE 	1
@@ -119,4 +147,6 @@
 #define WA_RTPAGE 	5
 #define WA_LFLINE 	6
 #define WA_RTLINE 	7
+
+#endif
 

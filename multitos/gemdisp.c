@@ -11,6 +11,8 @@
 /*	Fix the accessory wait problem	7/13/90	D.Mui			*/
 /*	Block process when in critical error	8/1/90	D.Mui		*/
 /*	Massive change for Mint		10/1/91		D.Mui		*/
+/*	Convert to Lattice C 5.51	02/17/93	C.Gee		*/
+/*	Force the use of prototypes	02/24/93	C.Gee		*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -27,28 +29,20 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <windlib.h>
-#include <message.h>
-#include <aesmint.h>
-#include <signal.h>
+#include "machine.h"
+#include "dispvars.h"
+#include "windlib.h"
+#include "message.h"
+#include "osbind.h"
+#include "mintbind.h"
+#include "signal.h"
 
 #define KEYSTOP 0x2b1c0000L		/* control backslash	*/
 
-EXTERN	WINDOW	*srchwp();
-EXTERN	PD	*get_pd();
-EXTERN	PD	*idtopd();
-EXTERN	WORD	tchange();
-EXTERN	WORD	kchange();
-EXTERN	WINDOW	*wm_top();
-EXTERN	BYTE	*scasb();
-
+EXTERN	WORD	gl_multi;
 EXTERN	WORD	gl_mfid;
 EXTERN	WORD	reschid;
 EXTERN	PD	*tlr;
@@ -69,6 +63,7 @@ EXTERN	PD	*shellpd;
 EXTERN	LONG	shel_magic;
 EXTERN	WORD	aesid;
 EXTERN	PD	*scr_pd;
+EXTERN	PD	*errpd;
 EXTERN	WORD	kstate;
 EXTERN	WORD	gl_recd;
 EXTERN	WORD	gl_rlen;
@@ -82,11 +77,35 @@ GLOBAL	PD	*shutpd;	/* process that shut down the system */
 GLOBAL	WORD	gl_debug;
 GLOBAL	WORD	gl_port;
 
+EXTERN	WORD	sh_inwrite;		/* Only for single tasking mode!	*/
+					/* Flag set when application other than	*/
+					/* the DESKTOP did a sh_write. If flag	*/
+					/* set sh_write will launch specified	*/
+					/* application after the current prg.	*/
+					/* terminated. This flag is also tested	*/
+					/* in swap_next() in GEMDISP.C. This is */
+					/* done to prevent the menu bar to 	*/
+					/* change to the DESKTOP's menu bar	*/
+					/* during the process of launching the	*/
+					/* next application.			*/
+
+#define MT_DEVICE
+
+#ifdef MT_DEVICE
+VOID mt_wakeup( VOID );
+#endif
+
+GLOBAL	WORD	mt_fd;		/* file handle for our special AES "device" */
+struct kerinfo *mt_kernel;
+static LONG mtwhich = 0;
+static WORD mtdata = 0;
+
+
 
 /*	Show all the current process on the screen	*/
 
 	VOID
-showall()
+showall( VOID )
 {
 	PD	*p;
 
@@ -152,7 +171,7 @@ showall()
 /*	Do nothing rouine	*/
 
 	VOID
-donothing()
+donothing( VOID )
 {
 
 }
@@ -196,8 +215,12 @@ Debug( level, str )
 {
 	if ( gl_debug >= level )
 	{
+#if 1
 	  while( *str )
-	    trap13( 3, gl_port, *str++ );
+	    Bconout( gl_port, *str++ );
+#else
+	  Cconws(str);
+#endif
 	}
 }
 
@@ -222,6 +245,7 @@ Debug( level, str )
   	  p = p->p_thread;   	
 	}
 
+	Debug1("systopd failed, id=");Ndebug1((LONG)i);
 	return( (PD*)0 );
 }
 
@@ -240,7 +264,9 @@ pdterm( ret )
 	if ( p = systopd( (WORD)(ret >> 16) ) )
 	{
 	  p->p_exitcode = (WORD)(ret & 0x0000FFFFL);
- 
+ 	  if (p == shellpd) {
+	    shellpd = 0;
+	  }
 	  switch( p->p_state )
 	  {
 	    case PS_MWAIT:
@@ -302,17 +328,16 @@ pdterm( ret )
 /*	Process termination handler	*/
 
 	VOID
-sigchld()
+sigchld( VOID )
 {
-	WORD	id;
 	LONG	l;
 
 	while( ( l = Pwait3( 1, 0x0L ) ) )
 	{
-	  if ( l < 0 )
+	  if ( l < 0L )
 	    break;
 	  
-	  if ( !forkq( pdterm, l ) )
+	  if ( !forkq( ( WORD(*)())pdterm, l ) )
 	  {
 	    Debug1( "Fail to register terminate\r\n" );
 	    break;
@@ -324,11 +349,12 @@ sigchld()
 /*	Process to be put on wait state	*/
 
 	WORD
-dsptch( p )
-	PD	*p;
+dsptch()
 {
 	WORD	ret;
+	PD	*p;
 
+	p = currpd;
 	if ( p )
 	{		/* some of the starting prcoess */
 			/* may be either on rlr or alr	*/
@@ -346,8 +372,10 @@ dsptch( p )
 	    Debug1( "Dsptch unlink fails\r\n" );
 	    showall();
 	  }
+	} else {
+		Debug1("*** Dsptch: currpd == 0\r\n");
+		showall();
 	}
-
 	return( 0 );
 }
 
@@ -367,13 +395,14 @@ send_ctrl( p, type )
 	{
 	  buffer[0] = type;
 	  buffer[1] = p->p_pid;		/* send message to control manager */
-	  ap_rdwr( AQWRT, scr_pd->p_pid, EV_BUFSIZE, buffer );
+	  ap_rdwr( AQWRT, scr_pd->p_pid, EV_BUFSIZE, ( BYTE *)buffer );
 	}
 }
 
 
 /*	Switch to next top window's process	*/
 /*	Call by scheduler			*/
+
 
 	VOID
 swap_next( p, pterm )
@@ -384,9 +413,10 @@ swap_next( p, pterm )
 	WINDOW		*win;
 	WORD		item,changed,chgback;
 
+	Debug7("swap_next called");
 	changed = chgback = FALSE;
 
-	/* if it owns the phanom winodw then close it first */
+	/* if it owns the phanom window then close it first */
 
 	if ( srchwp( phanwind )->cowner == p )
 	{
@@ -396,6 +426,7 @@ swap_next( p, pterm )
 
 	if ( p == scr_pd )	/* if screen manager is exiting	*/	
 	  return;		/* don't send message to itself */
+
 
 	/* If the background owned by this process, 	*/
 	/* then it needs to be redrawn			*/
@@ -414,7 +445,8 @@ swap_next( p, pterm )
 	      newp = win->owner;
 
 	      if ( ( newp != p ) && ( newp->p_mnaddr ) && ( !newp->p_sleep ) &&
-		   ( newp->p_type & (AESAPP|AESSHELL) ) )
+		   ( newp->p_type & (AESAPP|AESSHELL) ) &&
+		   ( newp->p_state != PS_DEAD ) )
 	        break;
 	    }
 
@@ -428,7 +460,8 @@ swap_next( p, pterm )
 	  {
 	    newp = scr_pd;	/* set to the screen manager	*/
 				/* is the shell still alive?	*/
-	    if ( ( shellpd ) && ( !shellpd->p_sleep ) ) 	
+	    if ( ( shellpd ) && ( !shellpd->p_sleep ) &&
+		 ( shellpd->p_state != PS_DEAD ) ) 	
 	    {			/* yes				*/
 	      if ( ( shellpd != p ) && shellpd->p_mnaddr )
 	        newp = shellpd;
@@ -436,7 +469,11 @@ swap_next( p, pterm )
 	  }
 
 	  if ( ( item = w_tophandle( newp ) ) != -1 )
-	    wmset( item, WF_TOP, (GRECT*)0 );
+	  {
+	    wmset( item, WF_TOP, (WORD*)0 );
+	    if (gl_multi || !sh_inwrite)
+	      ap_sendmsg( WM_ONTOP, newp->p_pid, item, 0, 0, 0, 0 );
+	  }
 	  else
 	    openphanwind( newp );
 
@@ -448,14 +485,24 @@ swap_next( p, pterm )
 	if ( gl_mfid == p->p_pid )
 	  gr_arrow( newp->p_pid );	/* Change back to arrow		*/
 
-				/* get this process's top window*/
-				/* if not on top then ask him to do so */
-	set_desk( newp );	/* set the background screen owner */
-				/* and pointer 			   */
-
-/*	mn_bar( newp, TRUE|0x0100 );	*/
-	send_ctrl( newp, 8 );	/* update the menu		*/
-
+	if (gl_multi || pterm) {
+					/* get this process's top window*/
+					/* if not on top then ask him to do so */
+		set_desk( newp );	/* set the background screen owner */
+					/* and pointer 			   */
+		Debug1("swap_next() does set_desk(). newp=");
+		Debug1(newp->p_name); Debug1("\r\n");
+		
+		if (gl_multi || !sh_inwrite) {	/* Single tasking mode! 	*/
+		/* Change menu only when we go back to the DESKTOP but not when */
+		/* we are inside the loop where an appl. launches another appl. */
+		/* using shel_write. This prevents us from getting the DESKTOP's*/
+		/* menu bar shown while launching the next application.		*/		
+			send_ctrl( newp, 8 );	/* update the menu		*/
+			Debug1("swap_next() does send_ctrl(8). newp=");
+			Debug1(newp->p_name); Debug1("\r\n");
+		}
+	}
 	if ( pterm )		/* process termination, let the	*/
 	  send_ctrl( newp, 2 );	/* screen manager decides what  */
 	else			/* to do			*/
@@ -463,19 +510,20 @@ swap_next( p, pterm )
 	  if ( chgback )
 	    send_ctrl( newp, 3 );
 	}
+
 }
 
 
 /*	Get any ready process from Not Ready to Ready	*/
 
 	VOID
-make_ready()
+make_ready( VOID )
 {
 	REG PD	*p;
 
 	if ( p = tlr )		/* terminating process list */
 	{
-	  if ( Pgetpid() == idtopd( aesid )->p_sysid )
+	  if ( Pgetpid() == idtopd( aesid )->p_sysid || gl_multi == 0 )
 	  {
 	    unlink_pd( &tlr, p );
 	    currpd = idtopd( aesid );
@@ -487,9 +535,12 @@ make_ready()
 	{
 	  if ( ( !cpdid ) || ( cpdid == -1 ) ) 
 	  {
-	    cpdid = p->p_pid;			
+	    if (gl_multi)
+	      cpdid = p->p_pid;			
 	    alr = p->p_link;
 	    scheduler( p );
+	  } else {
+	    Debug1("alr couldn't be removed\r\n");
 	  }
 	}
 
@@ -503,7 +554,7 @@ make_ready()
 	  if ( p->p_state != PS_DEAD )
 	  {
 	    scheduler( p );	/* link it to the ready list	*/
-	    switchto( p );
+	    switchto( ( LONG )p );
 	  }
 	}
 }
@@ -511,7 +562,9 @@ make_ready()
 
 /*	Send a message to the AES	*/
 /*	Receiver id should be 0		*/
-
+/* called from aestrap.s; if gl_multi is 0, aestrap should
+ * make sure that sendmsg is never called
+ */
 	VOID	
 sendmsg( d1, d0 )
 	LONG	d0,d1;
@@ -522,17 +575,21 @@ sendmsg( d1, d0 )
 
 	if ( cpdid ) 		/* if there is a critcial process */ 
 	{
-	  id = Pgetpid( );
+	  id = ( WORD )Pgetpid( );
 	  if ( p = systopd( id ) )
 	  {
 	    if ( !( p->p_type & AESSYSTEM ) )
 	      while ( cpdid  && ( cpdid != p->p_pid ) )
+	      {
 	        Syield();
+	      }
 	  }
 	}
-
 	msg.aes_func = d0;
 	msg.aes_blk  = d1;
+#ifdef MT_DEVICE
+	mt_wakeup();
+#endif
 	Pmsg( 2, 100L, &msg );	/* send message and wait	*/
 }
 
@@ -546,6 +603,9 @@ forkq( fcode,fdata )
 {
 	REG FPD		*f;
 
+#ifdef MT_DEVICE
+        mt_wakeup();
+#endif
 	if ( fpcnt < NFORKS )		/* queue up a incoming event	*/
 	{
 	  f = &D.g_fpdx[fpt++];
@@ -650,8 +710,10 @@ link_tail( list, p )
 scheduler( p )
 	REG PD		*p;
 {      
-	if ( !p )	/* No process, better return	*/
+	if ( !p ) {	/* No process, better return	*/
+	  Debug1("No process specified!\r\n");
 	  return;
+	}
 again:
 	switch( p->p_state )
 	{
@@ -669,7 +731,7 @@ again:
 	    }
 	    else			/* ready to run	*/
 	    {
-	      p->p_state = p->p_prvstate;
+ 	      p->p_state = p->p_prvstate;
  	      goto again;
 	    }
 
@@ -683,8 +745,9 @@ again:
 	    Debug7( " is blocked\r\n" );
 	    link_tail( &slr, p );
 	    if ( cpdid == p->p_pid )
+	    {
 	      cpdid = -1;
-
+	    }
 	    break;	
 
 	  case PS_DEAD:		/* This is process is marked dead	*/
@@ -708,8 +771,14 @@ again:
 
 	  case PS_ALLRUN:		/* accessories	all run		*/
 	  case PS_CRITICAL:		/* critical section		*/
-	  case PS_RUN:
 	    link_head( &rlr, p );
+	    break;
+
+	  case PS_RUN:
+	    if (gl_multi)
+	      link_head( &rlr, p );
+	    else
+	      link_tail( &rlr, p );
 	    break;
 
 	}
@@ -722,7 +791,7 @@ again:
 /*	them one at a time				*/
 
 	VOID
-forker()
+forker( VOID )
 {
 	REG FPD		*f;
 /*	REG PD		*oldrl;*/
@@ -742,7 +811,7 @@ forker()
 	  if ( gl_recd )
 	  {
 					/* check for stop key	*/
-	    if ( (f->f_code == &kchange) &&
+	    if ( (f->f_code == ( WORD(*)())&kchange) &&
 	         ((f->f_data & 0xffff0000L) == KEYSTOP) )
 	      gl_recd = FALSE;
 						/* if still recording	*/
@@ -755,15 +824,15 @@ forker()
 						/*   then coalesce them	*/ 
 						/*   else record the	*/
 						/*   event		*/
-	      if ( (f->f_code == &tchange) &&
-	           (LLGET(gl_rbuf - sizeof(FPD)) == &tchange) )
+	      if ( (f->f_code == ( WORD(*)())&tchange) &&
+	           (LLGET(gl_rbuf - sizeof(FPD)) == ( LONG )&tchange) )
 	      {
 	        amt = f->f_data + LLGET(gl_rbuf-sizeof(LONG));
 	        LLSET(gl_rbuf - sizeof(LONG), amt);	      
 	      }
 	      else
 	      {
-	        LBCOPY(gl_rbuf, ADDR(f), sizeof(FPD));
+	        LBCOPY( ( BYTE *)gl_rbuf, ( BYTE *)f, sizeof(FPD));
 	        gl_rbuf += sizeof(FPD);
 	        gl_rlen--;
 		gl_recd = gl_rlen;
@@ -799,9 +868,9 @@ wake_up( wakeup )
 	    case PS_ZOMBIE:
 	    case PS_DEAD:
 	    case PS_RUN:
-	      if ( wakeup )
+	      if ( wakeup ) /* will be true only if gl_multi is */
 	      {
-	        temp = (UWORD)currpd->p_sysid;
+	        temp = (LONG)currpd->p_sysid;
 	        temp |= 0xFFFF0000L;
 	        Pmsg( 0x8001, temp, &msg );
 	      }
@@ -826,6 +895,8 @@ wake_up( wakeup )
 *	start executing. If the process doesn't has a PD, we will
 *	create one for him as long as his first call is ap_init
 *	After the get_pd, we need to queue it to rlr right the way
+*
+*	Called from toaes, which is only called if gl_multi is non-zero.
 */
 
 	PD
@@ -844,12 +915,12 @@ wake_up( wakeup )
 	if ( !( p = systopd( mintid ) ) )
 	{			/* if the operation is not 	*/
 				/* appl_init then ignore it	*/
-	   wptr = *((LONG*)(aesblk));
+	   wptr = ( WORD *)( *((LONG*)(aesblk)));
 	   if ( *wptr != 10 )
 	     goto g_2;
 		
-	   dos_dta( name );
-	   ret = dos_sfirst( "U:\\proc\\*.*" );
+	   dos_dta( ( LONG )name );
+	   ret = dos_sfirst( ( LONG )"U:\\proc\\*.*", 0 );
 	      
 	   while( ret )
 	   {
@@ -870,7 +941,7 @@ wake_up( wakeup )
 	   }
 	   else
 	   {
-g_2:	     value = mintid;
+g_2:	     value = (LONG)mintid;
 	     value |= 0xFFFF0000L;
 	     Pmsg( 0x8001, value, &msg );
 	     p = (PD*)0;
@@ -887,17 +958,31 @@ g_2:	     value = mintid;
 /*	ask for AES function service			*/
 
 	VOID
-disp()
+disp( VOID )
 {
 	AES		msg;
-	PD		*p;	
-
+	VOID (*startfunc)(PD *, BYTE *);
+#ifdef MT_DEVICE
+	LONG	fdmask;
+#endif
 	while( TRUE )		/* keep looking for AES requests */
 	{
+	  if (!gl_multi && !currpd) {
+		currpd = rlr;
+		startfunc = (VOID (*)(PD *,BYTE *))currpd->p_textaddr;
+		if (startfunc) {
+			currpd->p_textaddr = 0;
+Debug1("*** Starting new process: ");
+Debug1(currpd->p_name);
+			(*startfunc)(currpd, currpd->p_baseaddr);
+		}
+	  }
 	  if ( scr_exit ) 	/* screen manager exits?	*/
 	  {			/* wait for coming back AES context */
-	    if ( Pgetpid() == idtopd( aesid )->p_sysid )
+	    if ((gl_multi == 0) || ( Pgetpid() == idtopd( aesid )->p_sysid )) {
+	      Debug7("Screen exits\r\n");
 	      break;
+	    }
 	  }
 
 	  chkkbd();		/* poll the keyboard		*/
@@ -908,10 +993,25 @@ disp()
 	  make_ready();		/* get ready to run process	*/	
 	  releaes();
 				/* check for AES request in the Pmsg */
-	  if ( !(UWORD)(Pmsg( 0x8000, 100L, &msg ) ) )
+	  if ( gl_multi && !(UWORD)(Pmsg( 0x8000, 100L, &msg ) ) )
 	    toaes( msg.aes_func, msg.aes_blk, msg.aes_id );
 	  			/* aes will not return to here	*/
-	  Syield();
+	  if (gl_multi)
+#ifdef MT_DEVICE
+	  {
+	    fdmask = (1L << mt_fd)|1;
+	    if (mtdata) {
+		mtdata = 0;
+		mtwhich = 0;
+		Syield();
+	    } else
+		(void)Fselect(0, &fdmask, 0L, 0L);
+	  }
+#else
+	    Syield();
+#endif
+	  else
+	    dsptch();
 	}
 
 	dispret();		/* jump back to geminit	*/
@@ -1071,4 +1171,136 @@ ps_term( p )
 	}
 	
 	Debug1( "Termination done\r\n" );
+}
+
+/*
+ * function to give up the CPU, so that other processes can run;
+ * especially important for single-tasking!!
+ */
+
+VOID
+yieldcpu()
+{
+	PD *p;
+	int giveup;	/* should we give up the CPU? */
+
+	if (gl_multi) {
+	  Syield();
+	  return;
+	}
+
+	if (drl)
+	  giveup = TRUE;
+	else
+	{
+	  giveup = FALSE;
+	  p = currpd->p_link;
+	  while (p)
+	  {
+	    if (p->p_pid == aesid || p == errpd)
+	    {
+	      p = p->p_link;
+	    } else {
+	      giveup = TRUE;
+	      break;
+	    }  
+	  }
+	}
+
+	if (giveup)
+	  ev_timer(20);
+}
+
+/*
+ * New dispatch stuff:
+ * If MiNT is active, we install a special device that the AES can select()
+ * on. The AES system process then doesn't have to busy wait for events;
+ * instead it does an Fselect(), and whenever anything interesting happens
+ * forkq() gets called and bumps us out of the select().
+ * Added 4/15/93 by ERS.
+ */
+
+/* The MiNT device driver functions, &c that we will need */
+/* This device really only implements open(), close(), and select() */
+
+LONG MTD_open(FILEPTR *f)
+{
+	(*mt_kernel->debug)("MT_open");
+	return 0;
+}
+
+LONG MTD_rdwr(FILEPTR *f, char *buf, LONG nbytes)
+{
+	return 0;
+}
+
+LONG MTD_error(FILEPTR *f)
+{
+	return -1;
+}
+
+LONG MTD_close(FILEPTR *f, WORD pid)
+{
+	return 0;
+}
+
+LONG MTD_select(FILEPTR *f, LONG p, WORD mode)
+{
+	if (mtdata) {
+		mtdata = 0;
+		return 1;
+	}
+	if (!mtwhich)
+		mtwhich = p;
+	return 0;
+}
+
+VOID MTD_unselect(FILEPTR *f, LONG p, WORD mode)
+{
+	if (mtwhich == p)
+		mtwhich = 0;
+}
+
+DEVDRV mt_devinfo = {
+MTD_open,	/* open */
+MTD_rdwr,	/* write */
+MTD_rdwr,	/* read */
+(LONG (*)(FILEPTR *, LONG, WORD))MTD_error,	/* lseek */
+(LONG (*)(FILEPTR *, WORD, void *))MTD_error,	/* ioctl */
+(LONG (*)(FILEPTR *, WORD *, WORD))MTD_error,	/* datime */
+MTD_close,	/* close */
+MTD_select,	/* select */
+MTD_unselect	/* unselect */
+};
+
+struct dev_descr MTD_descr = {
+	&mt_devinfo,
+	0,
+	0,
+	0,
+	0
+};
+
+VOID
+mt_opendev( )
+{
+	mt_kernel = (struct kerinfo *)Dcntl(DEV_INSTALL, "U:\\DEV\\AES_MT",
+						&MTD_descr);
+	mt_fd = dos_open("U:\\DEV\\AES_MT", 0);
+	if (mt_fd < 0)
+		bailout("Unable to open AES multitasking device\r\n");
+}
+
+VOID
+mt_wakeup()
+{
+#ifdef MT_DEVICE
+	if (!gl_multi) return;
+	if (mtwhich) {
+		mtdata = 0;
+		(*mt_kernel->wakeselect)(mtwhich);
+	} else {
+		mtdata = 1;
+	}
+#endif
 }

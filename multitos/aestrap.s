@@ -33,6 +33,7 @@ NOERR	=	0
 
 	.text
 
+	.globl	_gl_multi
 	.globl	_seterr
 	.globl	_Bigstack
 	.globl	_vdicode
@@ -63,6 +64,7 @@ NOERR	=	0
 	.globl	_currpd
 	.globl	_systopd
 	.globl	_get_aespd
+	.globl	_consfd
 
 *************************************
 *	Restore Trap 2 vector	    *	
@@ -121,6 +123,7 @@ _desknoerr:
 	bra	call_err
 
 _dk_trap:
+	move.w	4(a7),d0		; get error
 	cmp.w	#-17,d0			; if swap disk, it's OK
 	bne	d_out
 	jmp	_err_trap		; don't return to here
@@ -181,16 +184,19 @@ err2:
 *****************************************
 
 _releaes:
-	clr.l	-(sp)
-	move.l	#'_MUI',-(sp)
-	move.w	#3,-(sp)
-	move.w	#$134,-(sp)
-	trap	#1
-	add.l	#12,sp
-	rts
-
-;	clr.b	_inaes
+;	tst.w	_gl_multi
+;	beq	relout
+;	clr.l	-(sp)
+;	move.l	#'_MUI',-(sp)
+;	move.w	#3,-(sp)
+;	move.w	#$134,-(sp)
+;	trap	#1
+;	add.l	#12,sp
+;relout:
 ;	rts
+
+	clr.w	__inaes
+	rts
 
 
 *****************************************
@@ -198,21 +204,27 @@ _releaes:
 *****************************************
 
 _waitforaes:
-	move.l	#-1,-(sp)
-	move.l	#'_MUI',-(sp)
-	move.w	#2,-(sp)	; get semaphore 
-	move.w	#$134,-(sp)
-	trap	#1
-	add.l	#12,sp
-	rts
+	tst.w	_gl_multi
+	beq	waitout
 
-;	tas	_inaes		; check the flag
-;	beq	w_1
-;	move.w	#$00ff,-(sp)	; Syield
+;	move.l	#-1,-(sp)
+;	move.l	#'_MUI',-(sp)
+;	move.w	#2,-(sp)	; get semaphore 
+;	move.w	#$134,-(sp)
 ;	trap	#1
-;	addq.l	#2,sp
-;	bra	_waitforaes
-; w_1:	rts
+;	add.l	#12,sp
+;waitout:
+;	rts
+
+w_spin:
+	tas	__inaes		; check the flag
+	beq	waitout
+	move.w	#$00ff,-(sp)	; Syield
+	trap	#1
+	addq.l	#2,sp
+	bra	w_spin
+waitout:
+	rts
 
 
 
@@ -242,6 +254,16 @@ goaes:
 	move.l	usp,a0
 	movem.l	d1-d7/a0-a6,-(a0)
 	move.l	a0,usp
+;
+; NEXT LINES ADDED FOR SINGLE TASKING AES
+;
+	tst.w	_gl_multi
+	bne	mtsk0
+	move.l	usp,a5
+	move.l	(sp),-(a5)	; save pc and status register info
+	move.l	4(sp),-(a5)	; since in single tasking, everyone shares 1 stack
+mtsk0:
+;
 	move.l	d0,-(sp)	; AES function		
 	move.l	d1,-(sp)	; Control Block	
 ;	tst.l	_cpd		; someone is in critical section
@@ -269,15 +291,17 @@ c_4:
 	bra	_chk1bind	; wait again
 c_6:
 	move.l	d0,a0		; save the pd
-	move.l	(sp),d0		; get the control block
+	move.l	4(sp),d0	; get the AES function #
+	move.l	(sp),d1		; get the control block
 	move.l	a0,_currpd	
 	move.l	8(a0),a0
 	move.l	2(a0),a0	; get the new stack pointer
 	move.l	sp,(a0)		; save old stack
 	move.l	a0,sp		; swap the stack
-	move.l	d0,-(sp)	; D1 is on the stack
+	move.l	d0,-(sp)	; push AES function
+	move.l	d1,-(sp)	; push control block	
 	jsr	_chkbind
-	addq.l	#4,sp
+	addq.l	#8,sp
 	move.l	(sp),sp		; reswap the stack
 	move.w	d0,-(sp)	; save the return code
 	jsr	_releaes	; release AES lock
@@ -291,6 +315,16 @@ c_2:
 	jsr	_sendmsg
 c_3:	
 	addq.l	#8,sp
+;
+; NEXT LINES ADDED TO SINGLE TASKING TOS
+;
+	tst.w	_gl_multi
+	bne	mtsk1
+	move.l	(a5)+,4(sp)	; restore pc and sr
+	move.l	(a5)+,(sp)	; for this process
+	move.l	a5,usp
+mtsk1:
+;
 	move.l	usp,a0
 	movem.l	(a0)+,d1-d7/a0-a6
 	move.l	a0,usp
@@ -342,6 +376,8 @@ exok:
 
 
 _newchkkbd:
+	tst.w	_gl_multi
+	bne	usegemdos
 	move.w	#2,-(sp)
 	move.w	#1,-(sp)
 	trap	#13
@@ -357,6 +393,20 @@ achar:
 	addq.l	#4,sp
 	rts
 
+usegemdos:
+	move.w	_consfd,-(sp)
+	move.w	#$105,-(sp)
+	trap	#1		; Finstat(consfd)
+	addq.l	#4,sp
+	tst.l	d0
+	beq.b	acharout
+	move.w	#0,-(sp)
+	move.w	_consfd,-(sp)
+	move.w	#$107,-(sp)	; Fgetchar(consfd, RAW)
+	trap	#1
+	lea	6(sp),sp
+acharout:
+	rts
 
 _vdicode:
 	move.l	4(sp),d0
@@ -394,13 +444,14 @@ big:		.ds.l	1
 savea7:		.ds.l	1
 timestack:	.ds.l	1
 _crit_err:	.ds.l	1
-_inaes:		.ds.w	1
+		.globl	__inaes
+__inaes:	.ds.w	1
 _dk_err:	.ds.l	1
 savestk:	.ds.l	1
 _SAV2TRP:	.ds.l	1	; Save current trap 2 vector.
 _savsup:	.ds.l	1
 errsave:	.ds.l	1
-		.ds.l	400	; lots of space for errors
+		.ds.l	512	; lots of space for errors
 errstk:		.ds.l	1
 
 	.end

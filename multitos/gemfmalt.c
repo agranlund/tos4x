@@ -11,6 +11,8 @@
 /*	New rsc update		12/9/87			D.Mui		*/
 /*	Change fm_alert to make alert box moves	11/6/90	D.Mui		*/
 /*	Changed fm_build and fm_alert to build 3d buttons 7/16/92 D.Mui	*/
+/*	Convert to Lattice C 5.51			  2/17/93 C.Gee */
+/*	Force the use of prototypes			  2/24/93 C.Gee */
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -27,16 +29,15 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <gemlib.h>
-#include <rslib.h>
-#include <aesmint.h>
-#include <gemusa.h>
+#include "machine.h"
+#include "objaddr.h"
+#include "rslib.h"
+#include "osbind.h"
+#include "mintbind.h"
+#include "gemusa.h"
 
 #define MAX_MSGS     5
 #define MAX_BTNS     3
@@ -48,14 +49,6 @@
 #define INTER_WSPACE 2
 #define INTER_HSPACE 0
 
-						/* in GSXIF.C		*/
-EXTERN	VOID	bb_restore();
-EXTERN	VOID	bb_save();
-EXTERN	WORD	ob_add();
-EXTERN	VOID	ob_draw();
-EXTERN	VOID	ob_actxywh();
-EXTERN 	VOID	rs_obfix();
-EXTERN	WORD	fm_show();
 
 EXTERN	WS	gl_ws;
 EXTERN	UWORD	gl_alrtcol;
@@ -83,12 +76,15 @@ OBJECT	*critobj[MAXERR];		/* critical error objects	*/
 GLOBAL 	BYTE	gl_nils[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 GLOBAL	WORD	ml_alrt[MAXERR] = 
-		{ALRT00CRT,ALRT01CRT,ALRT02CRT,ALRT03CRT,ALRT04CRT,
-			ALRT05CRT, ALRTDSWAP, ALRTINSS };
+ 		{ALRT00CR,ALRT01CR,ALRT02CR,ALRT03CR,ALRT04CR,
+ 			ALRT05CR, ALRTDSWA, ALRTINSS };
 MLOCAL	WORD	ml_ted[MAXERR] = { A00,A01,A02,A03,-1,-1,A06,-1 };
 
 GLOBAL	WORD	tmpmoff;
 GLOBAL	WORD	tmpmon;
+
+GLOBAL	WORD	gl_incerr;	/* set to "1" when we are in the critical
+				   error handler */
 
 GRECT	al_grect;		/* for form alert	*/
 WORD	al_center;
@@ -98,7 +94,7 @@ WORD	al_center;
 *	Routine to break a string into smaller strings.  Breaks occur
 *	whenever an | or a ] is encountered.
 */
-	WORD
+	VOID
 fm_strbrk(tree, palstr, stroff, pcurr_id, pnitem, pmaxlen)
 	LONG		tree;
 	LONG		palstr;
@@ -222,21 +218,25 @@ fm_build(tree, haveicon, nummsg, mlenmsg, numbut, mlenbut)
 	GRECT		bt, ms;
 	WORD		icw,ich;
 
+	/* 	define the icw and ich at here please	*/
+#if 0
 	icw = 4;
 	ich = 4;
-	/* 	define the icw and ich at here please	*/
-	
+#else
+	icw = (31+gl_wchar)/gl_wchar;
+	ich = (31+gl_hchar)/gl_hchar;
+#endif
 	i = (mlenbut * numbut) + ( (numbut-1) * 2 );
 	i = max( i, mlenmsg );   	/* find the max char length	*/
 				 	/* find the max char height	*/
 	j = max( nummsg, 1 );
-	r_set(&al, 0x0L, i+2, j);	/* this is the alert box 	*/
+	r_set( ( WORD *)&al, 0x0, 0x0, i+2, j);	/* this is the alert box 	*/
 					/* this is the message object   */
-	r_set(&ms, 2, 0x0300, mlenmsg, 1);
+	r_set( ( WORD *)&ms, 2, 0x0300, mlenmsg, 1);
 
 	if (haveicon)
 	{
-	  r_set(&ic, 1, 1, icw, ich);
+	  r_set( ( WORD *)&ic, 1, 1, icw, ich);
 	  al.g_w += icw + 1;
 	  al.g_h = max( al.g_h, 1 + ich );		
 	  ms.g_x += icw;
@@ -250,7 +250,7 @@ fm_build(tree, haveicon, nummsg, mlenmsg, numbut, mlenbut)
 
 	/* set the button	*/
 
-	r_set( &bt, i, al.g_h - 2, mlenbut, 1 ); 
+	r_set( ( WORD *)&bt, i, al.g_h - 2, mlenbut, 1 ); 
 
 	/* now make the al.g_h smaller	*/
 
@@ -261,7 +261,7 @@ fm_build(tree, haveicon, nummsg, mlenmsg, numbut, mlenbut)
 	ob_setxywh(tree, ROOT, &al);
 
 	for(i=0; i<NUM_ALOBJS; i++)
-	  LBCOPY(OB_NEXT(i), &gl_nils[0], 6);
+	  LBCOPY( ( BYTE *)OB_NEXT(i), &gl_nils[0], 6);
 
 						/* add icon object	*/
 	if (haveicon)
@@ -312,13 +312,14 @@ fm_alert( defbut, palstr )
 	WORD		x1,y1,w,h;
 	UWORD		color;
 	LONG		spec;
+	OBJECT		*cicons;
 
 	Debug1( currpd->p_name );
 	Debug1( "calls Fm_alert\r\n" );
 	wm_update( 3 );
 						/* init tree pointer	*/
-	rs_gaddr(ad_sysglo, R_TREE, ALERT, &addr);
-	tree = addr;
+	rs_gaddr(ad_sysglo, R_TREE, ALERT, ( LONG *)&addr);
+	tree = ( LONG )addr;
 
 	spec = LLGET( OB_SPEC(ROOT) );
 	spec &= 0xFFFFFF80L;
@@ -334,11 +335,10 @@ fm_alert( defbut, palstr )
 
 	bheight = LWGET( OB_HEIGHT(BUT_OFF) );
 
-	LWSET( OB_FLAGS( 0 ), TOUCHEXIT | IS3DACT);	/* 8/28/90	*/
-	LWSET( OB_TYPE( 1 ), G_IMAGE );
-	rs_gaddr( ad_sysglo, R_BIPDATA, NOTEBB, &plong );
-	LLSET( OB_SPEC( 1 ), plong );	
-	LWSET( OB_FLAGS( 1 ), TOUCHEXIT );
+	LWSET( OB_FLAGS( 0 ), TOUCHEXIT | IS3DACT);
+	LWSET( OB_TYPE( 1 ), G_CICON );
+	rs_gaddr( ad_sysglo, R_TREE, CICONS, (LONG *)&cicons );
+	LLSET( OB_SPEC( 1 ), cicons[NOTECC].ob_spec );	
 
 	LWSET(OB_STATE(ROOT), OUTLINED);
 	fm_parse(tree, palstr, &inm, &nummsg, &mlenmsg, &numbut, &mlenbut);
@@ -352,12 +352,15 @@ fm_alert( defbut, palstr )
 
 	if (inm != 0)
 	{
-	  rs_gaddr(ad_sysglo, R_FRIMG, 0, &ptr);
-	  LLSET(OB_SPEC(1), ptr[inm-1] );
+	  LLSET(OB_SPEC(1), cicons[inm].ob_spec );
 	}
 						/* convert to pixels	*/
 	for(i=0; i<NUM_ALOBJS; i++)
+	{
+	  if (i > 0 && i < BUT_OFF)	/* object 0's is made TOUCHEXIT above */
+	    LWSET( OB_FLAGS(i), TOUCHEXIT );
 	  rs_obfix(tree, i);
+	}
 
 	/* LWSET(OB_WIDTH(1), 32);	*/
 	/* LWSET(OB_HEIGHT(1), 32);	*/
@@ -378,7 +381,7 @@ fm_alert( defbut, palstr )
 	LWSET(OB_HEIGHT(ROOT), y );
 						/* center tree on screen*/
 
-	r_set(&f, 0, gl_hbox, gl_rscreen.g_w, gl_rscreen.g_h-gl_hbox );
+	r_set( ( WORD *)&f, 0, gl_hbox, gl_rscreen.g_w, gl_rscreen.g_h-gl_hbox );
 	
 	ob_center(tree, &m);
 
@@ -392,7 +395,7 @@ fm_alert( defbut, palstr )
 	}
 						/* save screen under-	*/
 						/*   neath the alert	*/
-/*	wm_update( 1 );	*/
+	wm_update( 1 );	/* This was commented out: why? */
 
 
 
@@ -417,7 +420,7 @@ fm_alert( defbut, palstr )
         for(;;)
 	{
 	  i = fm_do( tree, 0 ) & 0x7fff;
-	  if (i != 0 && i != 1) break;
+	  if (i >= BUT_OFF ) break;
 	  gr_dragbox( m.g_w, m.g_h, m.g_x, m.g_y, &f, &x, &y );
 
 	  if ( ( m.g_x == x ) && ( m.g_y == y ) )
@@ -445,7 +448,7 @@ fm_alert( defbut, palstr )
 
 	ctlmouse ( 0 );				/* back to the way it was */	
 
-/*	wm_update( 0 );	*/
+	wm_update( 0 );	/* This was commented out: why? */
 
 	if ( moved )
 	{
@@ -470,7 +473,7 @@ eralert( n, d )
 {
 	WORD		*pdrive_let;
 	WORD		drive_let;
-	WORD		ret;
+	WORD		ret, oldret;
 	GRECT		t,m;
 	OBJECT		*obj;
 	FDB		tmp;
@@ -478,61 +481,92 @@ eralert( n, d )
 
 	p = currpd;
 	currpd = errpd;
+
+	gl_incerr = 1;		/* remember that we're in a critical error
+				   handler */
 	ctlmouse( 1 );	
 
 	pdrive_let = &drive_let;
 	drive_let = ( d + 'A' ) << 8;	/* make it a 2 char string!	*/
 
 	gsx_gclip( &t );
-
+ 
 /*
  * Kludge for MultiTOS on single floppy, no hard drive systems;
  * if the error alert is the "Please insert disk B: into drive A:"
  * one, and it's not for a floppy, then we change it to
  * "Please insert system disk into drive A:".
  */
-	if (n == MAXERR-2 && d > 1)
-	  {
-		n = MAXERR-1;
-	  }
+ 	if (n == MAXERR-2 && d > 1)
+ 	  {
+ 		n = MAXERR-1;
+ 	  }
 	obj = critobj[n];
 
 	if ( ml_ted[n] != -1 )		/* set the drive name */
-	  inf_sset( obj, ml_ted[n], pdrive_let );
+	  inf_sset( ( LONG )obj, ml_ted[n], ( BYTE *)pdrive_let );
 
-	ob_center( obj, &m );
+	ob_center( ( LONG )obj, &m );
 		
 	tmp = gl_tmp;	/* save old blt buffer */
 	gl_tmp = gl_crit;	
 	bb_save( &m ); 
 
 	gsx_sclip( &m );
-	ob_draw( obj, ROOT, MAX_DEPTH );
+	ob_draw( ( LONG )obj, ROOT, MAX_DEPTH );
 	
 	do
 	{	
 	  if ( gl_button & 0x01 )
 	  {
- 	    ret = ob_find( obj, 0, MAX_DEPTH, gl_xrat, gl_yrat );
+ 	    ret = ob_find( ( LONG )obj, 0, MAX_DEPTH, gl_xrat, gl_yrat );
 	    if ( ret != -1 )
 	    {
 	      if ( obj[ret].ob_flags & EXIT )
 	      {
-	        ret = ( obj[ret].ob_flags & DEFAULT ) ? 1 : 0;
-	        break;
+	        obj[ret].ob_state |= SELECTED;
+		ob_draw( (LONG)obj, ret, MAX_DEPTH );
+		oldret = ret;
+		do {
+			ret = ob_find( (LONG)obj, 0, MAX_DEPTH, gl_xrat, gl_yrat );
+		} while (gl_button != 0 && oldret == ret);
+
+		obj[oldret].ob_state &= ~SELECTED;
+		ob_draw( (LONG)obj, oldret, MAX_DEPTH );
+		if (ret == oldret && (obj[ret].ob_flags & EXIT))
+		{
+	          ret = ( obj[ret].ob_flags & DEFAULT ) ? 1 : 0;
+	          break;
+		}
 	      }
 	    }
 	  }
 	  else
 	  {
-	    if ( trap13( 1, 2 ) == -1 )
+#if 1
+/* we have to use the BIOS, because GEMDOS isn't re-entrant. Fortunately,
+ * this works even under MiNT, because MiNT restores the "native" BIOS
+ * trap while it is inside of GEMDOS. Otherwise, BIOS I/O would be coming
+ * from the AES_BIOS device under MiNT, which would be real bad news.
+ * If MiNT ever changes this, you may have to change the "#if 1" above to
+ * a "#if 0".
+ */
+	    if ( Bconstat( 2 ) == -1 )
 	    {
-	      if ( ( trap13( 2, 2 ) & 0x00ff ) == 0x0D )
+	      if ( ( Bconin( 2 ) & 0x00ff ) == 0x0D )
 	      {
 	        ret = 1;
 		break;
 	      }
 	    }
+#else
+/* see comment above */
+	    if ( (newchkkbd() & 0x00ff) == 0x0D )
+	    {
+	      ret = 1;
+	      break;
+	    }
+#endif
 	  }
 	    	
 	}while( 1 );
@@ -540,6 +574,9 @@ eralert( n, d )
 	bb_restore( &m );
 	gl_tmp = tmp;
 	gsx_sclip( &t );
+
+	gl_incerr = 0;
+
 	ctlmouse(0);
 	currpd = p;
 	return( ret );		/* 1 retry 0 cancel */
@@ -564,27 +601,31 @@ fm_error(n)
 	  case 2:			/* file not found	*/
 	  case 18:			/* no more files	*/
 	  case 3:			/* path not found	*/
-		string = ALRT18ERR;
+		string = ALRT18ER;
 		break;
 	  case 4:			/* too many open files	*/
-		string = ALRT04ERR;
+		string = ALRT04ER;
 		break;
 	  case 5:			/* access denied	*/
-		string = ALRT05ERR;
+		string = ALRT05ER;
 		break;
 	  case 8:			/* insufficient memory	*/
 	  case 10:			/* invalid environmeny	*/
 	  case 11:			/* invalid format	*/
-		string = ALRT08ERR;
+		string = ALRT08ER;
 		break;
 	  case 15:			/* invalid drive	*/
-		string = ALRT15ERR;
+		string = ALRT15ER;
+		break;
+	  case 35:			/* bad executable	*/
+		string = ALRT35ER;
 		break;
 	  default:
-		string = ALRTXXERR;
+		string = ALRTXXER;
 	}
 
-	ret = fm_show(string, (string == ALRTXXERR) ? &n : NULLPTR, 1 );
+	ret = fm_show(string, (string == ALRTXXER) ? (UWORD *)&n : (UWORD *)0,
+				 1 );
 
 	return( ret != 1 );
 }
@@ -601,16 +642,9 @@ ctlmouse( mon )
 {
 	if ( mon )
 	{
-	  gr_mouse( M_ARROW|0xC000, (BYTE*)0 );
+	  gr_mouse( M_ARROW|0xC000, ( MFORM *)0L );
 	  tmpmon = gl_mouse;		/* save the mouse on flag	*/
 	  tmpmoff = gl_moff;
-#if 0
-	  if ( !gl_mouse )	/* if the mouse is currently off	*/
-	  {			/* then turn it on			*/	
-	    gsx_1code( SHOW_CUR, 0 );	/* set the flag			*/	
-	    gl_mouse = TRUE;
-	  }
-#else
 
 	  while( gl_moff )
 	   gsx_mon();
@@ -618,21 +652,11 @@ ctlmouse( mon )
 /*	  gsx_1code( SHOW_CUR, 0 );	*/	/* force the mouse on		*/
 /*	  gl_mouse = TRUE;		*/
 /*	  gl_moff = 0;			*/	/* reset the flag to make bbset work	*/
-#endif
 	}
 	else
 	{
-#if 0
-	  gsx_1code( SHOW_CUR, 0 );	/* force the mouse on		*/
-
-	  gsx_ncode( HIDE_CUR, 0x0L );	/* turn off the mouse anyway	*/
-#endif
 	  while( tmpmoff-- )
 	    gsx_moff();
-#if 0	
-	  if ( !tmpmon )		/* the mouse was off so turn off	*/
-	    gsx_ncode( HIDE_CUR, 0x0L );
-#endif
 /*	  gl_mouse = tmpmon; 	*/
 /*	  gl_moff = tmpmoff;	*/
 /*	  gr_mouse( M_RESTORE, (BYTE*)0 );	*/

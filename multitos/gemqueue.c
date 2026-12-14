@@ -2,6 +2,8 @@
 /*	Reg Opt		03/09/85		Derek Mui		*/
 /*	Modify doq for acc wait	7/13/90		D.Mui			*/
 /*	Modify the doq and aqueue for multiple windows 10/28/90	D.Mui	*/
+/*	02/16/93	cjg	Convert to Lattice C 5.51		*/
+/*	02/23/93	cjg	Force the use of prototypes		*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -18,17 +20,18 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <aesmint.h>
+#include "machine.h"
+#include "aesmint.h"
+
+#include "message.h"
+
 						/* in PD88.C		*/
-EXTERN	PD	*idtopd();
 EXTERN	PD	*currpd;
 EXTERN	WORD	spdid;
+EXTERN	WORD	gl_multi;
 
 
 	VOID
@@ -38,7 +41,7 @@ doq( donq, p, m )
 	QPB		*m;
 {
 	REG WORD	n;
-
+	REG WORD	index, *om, *nm;
 
 
 	n = m->qpb_cnt;
@@ -46,12 +49,15 @@ doq( donq, p, m )
 	if (donq)
 	{
 	  LBCOPY(p->p_qaddr + p->p_qindex, m->qpb_buf, n);
+#if 1
+	/* the code below was commented out for MultiTOS */
+	/* why?? */
 						/* if its a redraw msg	*/
 						/*   try to find a 	*/
 						/*   matching msg and	*/
 						/*   union the redraw	*/
 						/*   rects together	*/
-/*	  nm = (WORD *) &p->p_queue[p->p_qindex];
+	  nm = (WORD *) &p->p_queue[p->p_qindex];
 
 	  if ( nm[0] == WM_REDRAW )
 	  {
@@ -70,7 +76,7 @@ doq( donq, p, m )
 	        index += (om[2] + 16);
 	    }
 	  }
-*/
+#endif
 	  p->p_qindex += n;
 	}
 	else
@@ -99,17 +105,21 @@ aqueue( isqwrite, e, lm )
 	EVB		*e1;
 	WORD		qready,reverse;
 
-	if ( !( p = idtopd( lm->qpb_pid ) ) )
+	if ( !( p = idtopd( lm->qpb_pid ) ) ) {
+	  Debug5("aqueue: p is null\r\n");
 	  return( FALSE );
+	} 
 	else
 	{
-	  if ( p->p_state == PS_DEAD )
+	  if ( p->p_state == PS_DEAD ) {
+	    Debug5("aqueue: p is dead\r\n");
 	    return( FALSE );
+	  }
 	}
 
 	if ( isqwrite )
-	  qready = ( lm->qpb_cnt <= (QUEUE_SIZE - p->p_qindex) );
-	else
+	  qready = ( lm->qpb_cnt < (QUEUE_SIZE - p->p_qindex) );
+	else		  /* was <=, changed 4/12/93 hmk */
 	  qready = ( p->p_qindex > 0 );
 
 	ppe = (isqwrite ^ qready) ? &p->p_qnq : &p->p_qdq;
@@ -157,17 +167,27 @@ q_1:	  if ( e1 = *ppe )
 	  else
 	  {			/* if queue is full and it is writing to */
 				/* itself, then return error		 */	
-	    if ( p == currpd )
+	    if ( p == currpd ) {
+	      Debug1(currpd->p_name); Debug1(": Event queue is full.\r\n");
 	      return( FALSE );
+	    }
 	  }
 
 	  if ( spdid != currpd->p_pid )
 	  {
-	    e->e_parm = lm;
+	    e->e_parm = ( LONG )lm;
 	    evinsert( e, ppe );
 	  }	
-	  else				/* to prevent dead lock		*/
+	  else {
+	    Debug5("aqueue: deadlock case\r\n");
+	    if (spdid){
+		Debug1("spdid is: "); Debug1(currpd->p_name); Debug1("\r\n");
+	    }else
+		Debug1("spdid is 0\r\n");	
+
+					/* to prevent dead lock		*/
 	    return( FALSE );		/* reject the request		*/
+	  }
 	}
 
 	return( TRUE );

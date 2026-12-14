@@ -1,38 +1,3 @@
-/*
-*************************************************************************
-*			REVISION144 Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: f:\multitos/RCS/gemobed.c,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 93/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: gemobed.c,v $
-*  Revision 1.2  93/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
-* Revision 2.2  89/04/26  18:25:25  mui
-* TT
-* 
-* Revision 2.1  89/02/22  05:28:23  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.4  89/02/12  01:05:56  kbad
-* reg opt ob_stfn, ob_delit
-* 
-* Revision 1.3  88/11/01  18:02:24  kbad
-* changed ob_center so X coordinate doesn't have to be char aligned
-* 
-* Revision 1.2  88/10/24  10:32:09  mui
-* fix ob_center to count the shadow
-* 
-* Revision 1.1  88/06/02  12:34:34  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
 /*	GEMOBED.C	05/29/84 - 02/10/85		Gregg Morris	*/
 /*	Reg Opt		03/08/85 - 03/09/85		Derek Mui	*/
 /*	1.1		03/21/85 - 04/05/85		Lowell Webster	*/
@@ -43,7 +8,11 @@
 /*	Fix at find_pos		   03/25/88		D.Mui		*/
 /*	Inclined code of ob_getsp  03/25/88		D.Mui		*/
 /*	Change at ob_center for 3D buttons	7/7/92	D.Mui		*/
-
+/*  	02/16/93	cjg	Convert to Lattice C 5.51		*/
+/*	02/23/93	cjg	Force the use of prototypes		*/
+/*	Fix at pxl_rect to use ob_offset again  2/25/93 H.M.Krober	*/
+/*	Add GDOS font support to TEDINFO	5/21/93 H.M.Krober	*/
+/*	Now proportional FONTS work with FTEXT	6/15/93 H.M.Krober	*/
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
 *	Copyright (C) 1992 
@@ -60,13 +29,12 @@
 *	-------------------------------------------------------------
 */
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <gemlib.h>
-#include <gemusa.h>
+#include "pgem.h"
+#include "pmisc.h"
+
+#include "machine.h"
+#include "objaddr.h"
+#include "gemusa.h"
 
 #define BACKSPACE 0x0E08			/* backspace		*/
 #define SPACE 0x3920				/* ASCII <space>	*/
@@ -82,18 +50,27 @@
 #define ESCAPE 0x011B				/* escape		*/
 #define BYTESPACE 0x20				/* ascii space in bytes	*/
 
-EXTERN VOID	gsx_gclip();
-EXTERN VOID	gsx_sclip();
-EXTERN BYTE	*rs_str();
-
 EXTERN WORD	gl_wchar;
 EXTERN WORD	gl_hchar;
 EXTERN WORD	gl_hbox;
 EXTERN WORD	gl_width;
 EXTERN WORD	gl_height;
+EXTERN WORD	gl_wschar;
+EXTERN WORD	gl_hschar;
+EXTERN WORD	cu_wchar;
+EXTERN WORD	cu_hchar;
 
 EXTERN THEGLO	D;
 
+EXTERN GRECT	gl_rzero;
+
+/*
+ *	These are needed for proportional GDOS Fonts
+ *	+++ 6/14/94 HMK
+ */
+MLOCAL WORD	old_w;		/* old width   of TEDINFO 	*/
+MLOCAL WORD	new_w;		/* new width   of TEDINFO 	*/
+MLOCAL WORD	old_x;		/* old x coord of TEDINFO 	*/
 
 	VOID
 ob_center(tree, pt)
@@ -133,7 +110,7 @@ ob_center(tree, pt)
 	  hd += th;
 	}
 
-	r_set(pt, xd, yd, wd, hd);
+	r_set( ( WORD *)pt, xd, yd, wd, hd);
 }
 
 
@@ -230,14 +207,92 @@ pxl_rect(tree, obj, ch_pos, pt, edblk)
 {
 	GRECT		o;
 	WORD		numchs;
+	WORD		wc, hc;
+	WORD		thickness;
+	WORD		type;
+	REG THEGLO	*DGLO;
+
+	DGLO = &D;
+
+#if 0	/* ++HMK 02/25/93 
+	/* Since of 08/06/92 ob_actxywh is no longer using  */
+	/* ob_offset to calculate the size. Now it's using  */
+	/* ob_gclip which will also takes OUTLINE, SHADOW   */
+	/* and borders in consideration. But this will      */
+	/* mess up the position of the cursor when the      */
+	/* object is left or right aligend. So we call good */
+	/* old ob_offset directly.			    */
 
 	ob_actxywh(tree, obj, &o);
-	numchs = gr_just(edblk->te_just, edblk->te_font, edblk->te_ptmplt, 
-				o.g_w, o.g_h, &o);
+
+#else
+	ob_offset(tree, obj, &o.g_x, &o.g_y);
+	o.g_w = LWGET(OB_WIDTH(obj));
+	o.g_h = LWGET(OB_HEIGHT(obj));
+#endif			
+	/*			
+	 * +++ 6/14/93 HMK 
+	 * Changed from edblk->te_tmplt to DGLO->g_fmtstr[0]
+	 * Because of proportional fonts we need	|
+	 * to know the width of the actual 		|
+	 * string					V
+	 */
+	numchs = gr_just(edblk->te_just, &DGLO->g_fmtstr[0], 
+			o.g_w, o.g_h, &o);
+
+#if 0
 	pt->g_x = o.g_x + (ch_pos * gl_wchar);
-	pt->g_y = o.g_y;
-	pt->g_w = gl_wchar;
-	pt->g_h = gl_hchar;
+#endif
+			/* ++HMK: "edblk->thickness stuff added "  added 02/25/93 */
+
+	type = LWGET(OB_TYPE(obj));
+	if ((type == G_FBOXTEXT) || (type == G_BOXTEXT)) {
+		thickness = edblk->te_thickness;
+		if (edblk->te_just == TE_RIGHT)
+			thickness = (thickness < 0) ? 1 : thickness;
+		else if (edblk->te_just == TE_LEFT)
+			thickness = (thickness < 0) ? 0 : (-thickness);
+		else
+			thickness = 0;
+	} else
+		thickness = 0;
+
+	if (edblk->te_font == GDOS_MONO) {	/* Monospace Font */
+		pt->g_x = o.g_x + (ch_pos * cu_wchar) - thickness;
+		pt->g_y = o.g_y;
+		pt->g_w = cu_wchar;
+		pt->g_h = cu_hchar;
+	} else if ((edblk->te_font == GDOS_PROP) || (edblk->te_font == GDOS_BITM)) {
+		WORD		wc;			/* Proportional Font */
+		WORD		dummy;
+		WORD		pptw = 0;
+		REG WORD	i;
+		REG BYTE 	*s;
+
+		s = &DGLO->g_fmtstr[0];
+		for (i = 0 ; i < ch_pos ; i++, s++) {
+			vqt_width(*s, &wc, &dummy, &dummy);
+			pptw += wc;
+		}
+		vqt_width(*s, &wc, &dummy, &dummy);
+
+		pt->g_x = o.g_x + pptw - thickness; 
+		pt->g_y = o.g_y;
+		pt->g_w = wc;
+		pt->g_h = cu_hchar;
+	} else {					/* System Font */
+		if (edblk->te_font == SMALL) {
+			wc = gl_wschar;
+			hc = gl_hschar;	
+		} else {
+			wc = gl_wchar;
+			hc = gl_hchar;	
+		}	
+		pt->g_x = o.g_x + (ch_pos * wc) - thickness;
+		pt->g_y = o.g_y;
+		pt->g_w = wc;
+		pt->g_h = hc;
+	}
 }
 
 
@@ -246,33 +301,123 @@ pxl_rect(tree, obj, ch_pos, pt, edblk)
 */
 	VOID
 curfld(tree, obj, new_pos, dist, edblk)
-	LONG		tree;
+	OBJECT		*tree;
 	WORD		obj, new_pos;
 	WORD		dist;
 	TEDINFO		*edblk;
 {
 	GRECT		oc, t;
+	WORD		wc, dummy;
+	WORD		prop;
+	REG THEGLO	*DGLO;
 
-        pxl_rect(tree, obj, new_pos, &t, edblk);
-	if (dist)
-	  t.g_w += (dist - 1) * gl_wchar + 1;	/* ++ERS: "+1" added 1/19/93 */
-	else
+	DGLO = &D;
+	prop = FALSE;
+	if (edblk->te_font == GDOS_MONO) {
+		wc = cu_wchar;
+	} else if ((edblk->te_font == GDOS_PROP) || (edblk->te_font == GDOS_BITM)) {
+		vqt_width(((BYTE*)edblk->te_ptext)[new_pos], &wc, &dummy, &dummy);
+	} else {
+		if (edblk->te_font == SMALL) {
+			wc = gl_wschar;
+		} else {
+			wc = gl_wchar;
+		}	
+	}
+        pxl_rect((LONG)tree, obj, new_pos, &t, edblk);
+
+	if (dist) {	/* redraw text */
+	  if ((edblk->te_font == GDOS_PROP) || (edblk->te_font == GDOS_BITM)) {
+		WORD		pptw = 0;
+		WORD		dummy;
+		REG WORD	i, l;
+		REG BYTE 	*s;
+
+		s = &DGLO->g_fmtstr[new_pos];
+		l = strlen(s);
+		for (i = 0 ; i < l; i++, s++) {		/* get width of str portion */
+			vqt_width(*s, &wc, &dummy, &dummy);
+			pptw += wc;
+		}
+		t.g_w += pptw + 1;
+		prop = TRUE;
+	  } else 
+		  t.g_w += (dist - 1) * wc + 1;	/* ++ERS: "+1" added 1/19/93 */
+
+	  if ((tree[obj].ob_flags & IS3DOBJ) )
+	  {
+	    WORD tmpx;
+
+	    Debug7("\r\ncurfld: is 3d obj\r\n");
+	    tmpx = ADJ3DPIX;
+	    t.g_x -= tmpx;		/* expand object to accomodate */
+	    t.g_y -= tmpx;		/*  hi-lights for 3D */
+	    t.g_w += (tmpx << 1);
+	    t.g_h += (tmpx << 1);
+	  }
+	} 
+        else	/* redraw cursor */
 	{
 	  gsx_attr(FALSE, MD_XOR, BLACK);
-	  t.g_y -= 3;
-	  t.g_h += 6;
+	  t.g_y -= 3; 
+	  t.g_h += 6; 
 	}
-						/* set the new clip rect*/
+						/* set the new clip rect */
 	gsx_gclip(&oc);
 	gsx_sclip(&t);
+
 						/* redraw the field	*/
-	if (dist)
-	  ob_draw(tree, obj, 0);
-	else
+	if (dist) {
+	  if ( prop ) {
+		GRECT	s, sc;
+		OBJECT	*o;
+		WORD	ox, oy, d;
+
+		o = &((OBJECT *)tree)[obj];
+		ob_offset((LONG)tree, obj, &ox, &oy);
+
+		d = 0;
+		if (((edblk->te_just == GDOS_PROP) || (edblk->te_font == GDOS_BITM)) 
+		&& (old_w > new_w)) {
+			s.g_x = ox + new_w;
+			s.g_w = old_w - new_w;
+			s.g_y = oy;
+			s.g_h = o->ob_height;
+			d = 1;
+		} else if (edblk->te_just != TE_LEFT) {
+			s.g_x = ox;
+			s.g_y = oy;
+			s.g_w = o->ob_width;
+			s.g_h = o->ob_height;		      /* compute text area */
+			gr_just(edblk->te_just, &DGLO->g_fmtstr[0], s.g_w, s.g_h, &s);
+			ox = old_x;
+			old_x = s.g_x;
+			if (old_w > new_w) {
+				s.g_w = old_w;
+				s.g_x = ox;
+			} 
+			d = 2;
+		}
+		if (d > 0) {
+			gsx_gclip(&sc);
+			gsx_sclip(&s);
+
+			bb_fill(MD_REPLACE, FIS_SOLID, IP_SOLID, 
+		  		s.g_x, s.g_y, s.g_w, s.g_h);	/* clear */
+		}
+		if (d == 1)
+			gsx_sclip(&sc);
+	  }
+
+	  ob_draw((LONG)tree, obj, 0);
+				/* since ob_draw reset the font back to */
+				/* IBM, we have to set it again!!!	*/
+	  set_cufont(edblk->te_font, edblk->te_fontid, edblk->te_fontsize);
+	} else
 	  gsx_cline(t.g_x, t.g_y, t.g_x, t.g_y+t.g_h-1);
 						/* turn on cursor in	*/
 						/*   new position	*/
-        gsx_sclip(&oc);
+       gsx_sclip(&oc);
 }
 
 
@@ -421,6 +566,7 @@ ob_edit(tree, obj, in_char, idx, kind)
 	BYTE		bin_char;
 	REG THEGLO	*DGLO;
 	TEDINFO		edblk;	
+	GRECT		s;
 
 	DGLO = &D;
 
@@ -436,30 +582,44 @@ ob_edit(tree, obj, in_char, idx, kind)
 	if ( flags & INDIRECT )
 	  spec = LLGET( spec );
 	
-	LBCOPY( &edblk, spec, sizeof(TEDINFO));
+	LBCOPY( ( BYTE *)&edblk, ( BYTE *)spec, sizeof(TEDINFO));
 
 						/* copy passed in strs	*/
 						/*   to local strs	*/
- 	LSTCPY(&DGLO->g_tmpstr[0], edblk.te_ptmplt);
- 	LSTCPY(&DGLO->g_rawstr[0], edblk.te_ptext);
- 	len = ii = LSTCPY(&DGLO->g_valstr[0], edblk.te_pvalid);
+ 	LSTCPY(&DGLO->g_tmpstr[0], ( BYTE *)edblk.te_ptmplt);
+ 	LSTCPY(&DGLO->g_rawstr[0], ( BYTE *)edblk.te_ptext);
+ 	len = ii = LSTCPY(&DGLO->g_valstr[0], ( BYTE *)edblk.te_pvalid);
 						/* expand out valid str	*/
 	while ( (ii > 0) &&
 		(len < edblk.te_tmplen) )
 	  DGLO->g_valstr[len++] = DGLO->g_valstr[ii-1];
 	DGLO->g_valstr[len] = NULL;
+
+	set_cufont(edblk.te_font, edblk.te_fontid, edblk.te_fontsize);
 						/* init formatted	*/
 						/*   string		*/
 	ob_format(edblk.te_just, &DGLO->g_rawstr[0], &DGLO->g_tmpstr[0], 
 			&DGLO->g_fmtstr[0]);
+
 	switch(kind)
 	{
 	  case EDINIT:
 		*idx = strlen(&DGLO->g_rawstr[0]);
+
+		if ((edblk.te_font == GDOS_PROP) || (edblk.te_font == GDOS_BITM)) {
+			ob_offset(tree, obj, &s.g_x, &s.g_y);	
+			s.g_w = ((OBJECT*)tree)[obj].ob_width;
+			s.g_h = ((OBJECT*)tree)[obj].ob_height;
+			/* get text area */
+			gr_just(edblk.te_just, &DGLO->g_fmtstr[0], s.g_w, s.g_h, &s);
+			new_w = s.g_w;
+			old_x = s.g_x;
+		}
 		break;
+
 	  case EDCHAR:
 		/* at this point, DGLO->g_fmtstr has already been formatted--*/
-		/*   it has both template & data. now update DGLO->g_fmtstr	*/
+		/*   it has both template & data. now update DGLO->g_fmtstr  */
 		/*   with in_char; return it; strip out junk & update	*/
 		/*   ptext string.					*/
 		no_redraw = TRUE;
@@ -468,7 +628,7 @@ ob_edit(tree, obj, in_char, idx, kind)
 		ob_stfn(*idx, &start, &finish);
 						/* turn cursor off	*/
 		cur_pos = start;
-		curfld(tree, obj, cur_pos, 0, &edblk);
+		curfld((OBJECT *)tree, obj, cur_pos, 0, &edblk);
 
 		switch(in_char)
 		{
@@ -529,7 +689,11 @@ ob_edit(tree, obj, in_char, idx, kind)
 
 		 	  if (pos < (edblk.te_txtlen - 2) )
 			  {
-			    bfill(pos - *idx, SPACE, &DGLO->g_rawstr[*idx]);
+			    bfill(pos - *idx, BYTESPACE, &DGLO->g_rawstr[*idx]);
+
+
+
+
 			    DGLO->g_rawstr[pos] = NULL;
 			    *idx = pos;
 		 	    no_redraw = FALSE;
@@ -539,7 +703,7 @@ ob_edit(tree, obj, in_char, idx, kind)
 		     break;
 		}
 
-		LSTCPY(edblk.te_ptext, &DGLO->g_rawstr[0]);
+		LSTCPY( ( BYTE *)edblk.te_ptext, &DGLO->g_rawstr[0]);
 
 		if (!no_redraw)
 		{
@@ -547,8 +711,14 @@ ob_edit(tree, obj, in_char, idx, kind)
 		  ob_stfn(*idx, &nstart, &nfinish);
 		  start = min(start, nstart);
 		  dist = max(finish, nfinish) - start;
-		  if (dist)
-		    curfld(tree, obj, start, dist, &edblk);
+
+		  if (dist) {
+			if ((edblk.te_font == GDOS_PROP) || (edblk.te_font == GDOS_BITM)) {
+			    old_w = new_w;
+			    new_w = propStrWidth(&DGLO->g_fmtstr[0]); /* get text width */
+			}
+		    curfld((OBJECT *)tree, obj, start, dist, &edblk);
+		  }
 		} /* switch */
 	        break;
 	  case EDEND:
@@ -556,6 +726,23 @@ ob_edit(tree, obj, in_char, idx, kind)
 	} /* switch */
 						/* draw/erase the cursor*/
 	cur_pos = find_pos(&DGLO->g_tmpstr[0], *idx);
-	curfld(tree, obj, cur_pos, 0, &edblk);
+	curfld((OBJECT *)tree, obj, cur_pos, 0, &edblk);
+
+	set_cufont(IBM, 0, 0);			/* just to make sure ... */
 	return(TRUE);
+}
+
+
+	WORD
+propStrWidth(s)		/* +++ HMK 6/14/93 compute width of proportinal text */
+	REG BYTE	*s;
+{
+	REG WORD pptw;
+	WORD	 wc, dummy;
+
+	for (pptw = 0 ; *s; s++) {
+		vqt_width(*s, &wc, &dummy, &dummy);
+		pptw += wc;
+	}
+	return pptw;
 }

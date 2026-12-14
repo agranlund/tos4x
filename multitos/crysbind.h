@@ -1,35 +1,12 @@
-/*
-*************************************************************************
-*			Revision Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: /u2/MRS/osrevisions/aes/crysbind.h,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 1993/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: crysbind.h,v $
-*  Revision 1.2  1993/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
- * Revision 1.3  1993/02/24  22:09:00  ersmith
- * 1 meg floppy MultiTOS release
- *
-* Revision 2.1  89/02/22  05:18:27  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.1  88/06/02  12:26:45  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
 /*	CRYSBIND.H	05/05/84 - 02/02/85	Lee Lorenzen		*/
 /*	Trying 1.2	10/11/85 - 10/16/85	Derek Mui		*/
 /*	Included fsel_exinput, shel_spath, wind_new	2/1/88	D.Mui	*/
 /*	Include scan library		4/26/91		D.Mui		*/
 /*	Add shel_path			4/30/91		D.Mui		*/
 /*	Add ob_xtend definitons	7/7/92			D.Mui		*/
+
+#ifndef _CRYSBIND_H_
+#define _CRYSBIND_H_
 
 #define C_SIZE 	4
 #define G_SIZE 	15
@@ -83,6 +60,7 @@
 #define OBJC_CHANGE 	47
 /* June 26 1992 - ml */
 #define	OBJC_SYSVAR	48
+#define OBJC_XFIND	49
 
 				/* Form Manager				*/
 #define FORM_DO 	50
@@ -93,6 +71,7 @@
 #define FORM_KEYBD 	55
 #define FORM_BUTTON 	56
 				/* Graphics Manager			*/
+#define GRAF_RWIN	69
 #define GRAF_RUBBOX 	70
 #define GRAF_DRAGBOX 	71
 #define GRAF_MBOX 	72
@@ -139,7 +118,8 @@
 #define SHEL_FIND 	124
 #define SHEL_ENVRN 	125
 
-
+/* extended functions:	APPL_GETINFO	130
+ */
 
 					/* max sizes for arrays		*/
 
@@ -478,3 +458,6 @@
 
 #define	SH_INPATH  addr_in[0]
 #define SH_OUTPATH addr_in[1]
+
+#endif
+

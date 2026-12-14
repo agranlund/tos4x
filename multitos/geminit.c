@@ -41,7 +41,12 @@
 /*	Modified the main			5/1/91		D.Mui	*/
 /*	Check control key for nodisk system at main 8/13/91	D.Mui	*/
 /*	Read the GEM.CNF for path stuff		3/17/92		D.Mui	*/
-
+/*	Convert to Lattice C 5.51		2/16/93		C.Gee	*/
+/*	Force the use of prototypes		2/23/93		C.Gee	*/
+/*	Copied over scan_2() and save_2() from deskinf.c and		*/
+/*	renamed them scan2_2() and save2_2().				*/
+/*	Copied over hex_dig() and uhex_dig() also.			*/
+/*	Load rsc file from disk			2/11/92		H.Krober*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -58,56 +63,68 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <objaddr.h>
-#include <aesmint.h>
-#include <rslib.h>
-#include <signal.h>
-#include <gemusa.h>
+#include "machine.h"
+#include "dispvars.h"
+#include "objaddr.h"
+#include "osbind.h"
+#include "mintbind.h"
+#include "rslib.h"
+#include "signal.h"
+#include "gemusa.h"
+#include "gemdos.h"
+#include "softload.h"
+#include "vdomode.h"
+
+/*
+ *	Set the SOFTLOAD flag to implement softloaded GEM AES resources.
+ *	The AES will then try to read its resource file from
+ *	[A|C]:\MULTITOS\GEM.RSC. 
+ *	NOTE: You have to define SOFTLOAD in gemrom.c, too, because there
+ *	      are the actual functions.
+ *	See Defines in SOFTLOAD.H
+ */
+/*
+ *	Set the LOADKBT flag to implement softloaded keyboard tables. The
+ *	system will try to load the keyboad table from 
+ *	[A|C]:\MULTITOS\KEYBD.TBL
+ *
+ *	THE FORMAT OF KEYBD.TBL IS:
+ *
+ *	[ unshifted keyboard table (128 Bytes)     ]
+ *	[ shifted keyboard table (128 Bytes)       ]
+ *	[ caps lock keyboard table (128 Bytes)     ]
+ *	{ alternate unshifted keyboard table **    }
+ *	{ alternate shifted keyboard table **      }
+ *	{ alternate caps lock keyboard table **    }
+ *
+ *	**: An alternate keyboard table is a list of two bytes pairs.
+ *	    The list is NUL terminated.
+ *
+ *	Use an assembler (madmac), aln and fixrom to create the tables. You
+ *	can get the data for the tables from bios.s.
+ * 
+ *	This works only a 100% on machines with the AKP code (since 5/92)
+ *	in the bios. Older versions have the alternate key handling hard
+ *	coded while the bios with AKP uses tables for the alternate key
+ *	handling.
+ *	
+ *	See Defines in SOFTLOAD.H
+ */
+
+
+BYTE	*scan2_2( REG BYTE *pcurr, REG UWORD *pwd );
+BYTE	*save2_2( REG BYTE *pcurr, UWORD wd );
+WORD	hex2_dig( REG BYTE achar );
+BYTE	uhex2_dig( REG WORD wd);
+VOID	bi_opendev( VOID );
 
 #define CACHE_ON	0x00003919L
 #define CACHE_OFF	0x00000808L
 #define LONGFRAME	*(WORD *)(0x59eL)
 
-EXTERN	BYTE	*save_2();
-EXTERN	BYTE	*scasb();
-EXTERN	BYTE	*strscn();
-EXTERN	WINDOW	*srchwp();
-EXTERN	PD	*idesk();
-EXTERN	PD	*iscrmgr();
-EXTERN	PD	*idtopd();
-
-EXTERN	BYTE	*dos_xalloc();
-EXTERN	BYTE	*dos_super();
-EXTERN	VOID	sigchld();
-EXTERN	WORD	rundisp();
-EXTERN	WORD	dos_open();
-EXTERN	WORD	dos_read();
-EXTERN	WORD	dos_close();
-EXTERN	WORD	dos_sdrv();
-EXTERN	WORD	isdrive();
-EXTERN	WORD	sys_reschange();
-EXTERN	BYTE	*scan_2();
-EXTERN	BYTE	*escan_str();
-EXTERN	WORD	rom_ram();
-EXTERN	WORD	sh_get();
-EXTERN 	WORD	sh_put();
-EXTERN 	VOID	cli();
-EXTERN 	VOID	sti();
-EXTERN 	VOID	takecpm();
-EXTERN 	VOID	givecpm();
-EXTERN 	BYTE 	*strcpy();		/* optimize.s	*/
-EXTERN 	WORD 	do_cdir();		/* jdos.s	*/
-EXTERN	PD	*get_pd();
-EXTERN	PD	*xget_pd();
-EXTERN	WORD	strlen();
-EXTERN	BYTE	*sh_name();
 
 EXTERN	WORD	pref_save;
 EXTERN	WORD	gl_mkind;
@@ -172,17 +189,16 @@ EXTERN	WORD	gl_port;
 EXTERN	WS	gl_ws;
 EXTERN	WORD	gl_moff;
 EXTERN	WORD	gl_mouse;
+EXTERN	WORD	_inaes;
 
 GLOBAL	LONG	aesAKP;
 GLOBAL	USERBLK	*aesDDD;
-GLOBAL	BYTE	*aesOBD;
-GLOBAL	BYTE	*aesTR2;
 
 GLOBAL	WORD	gl_doitonce;
 GLOBAL	WORD	gl_restype;	
 				/* screen resolution 1 = default, 
-				1 = 320x200, 2 = 640x200,  3 = 640x400
-				4 = 640x480, 5 = 1280x960, 6 = 320x480
+				2 = 320x200, 3 = 640x200,  4 = 640x400
+				5 = 640x480, 6 = 1280x960, 7 = 320x480
 				*/
 GLOBAL	WORD	gl_rschange;
 GLOBAL	GRECT	gl_offscreen;
@@ -192,6 +208,7 @@ GLOBAL	LONG	ad_armice;
 GLOBAL	LONG	ad_hgmice;
 GLOBAL	LONG	ad_stdesk;
 GLOBAL	LONG	ad_fsel;
+GLOBAL	WORD	biosfd;		/* file descriptor for BIOS file */
 GLOBAL	WORD	autoexec;	/* autoexec a file ?	*/
 GLOBAL	WORD	g_flag;
 GLOBAL  WORD	ctldown;	/* ctrl key down ?	*/
@@ -220,6 +237,9 @@ GLOBAL  BYTE *a_strtproc;	/* alert box Screen uses to start desktop */
 GLOBAL  BYTE *a_faildesk;	/* alert box Screen uses when an error
 				   occurs when launching the desktop */
 
+GLOBAL	BYTE	*icnslots;	/* for icon slot management   */
+GLOBAL	BYTE	currIcnmax;	/* see gemctrl.c & gemwmlib.c */
+
 BYTE	AESCNF[] = "C:\\GEM.CNF";
 BYTE	AESCNF2[] = "C:\\MULTITOS\\GEM.CNF";
 BYTE	ARGV[] = "ARGV=";
@@ -234,6 +254,29 @@ BYTE	AE_PNTSIZE[] = "AE_PNTSIZE=\\";
 BYTE	AE_FONTID[] = "AE_FONTID=\\";
 BYTE	AE_LANG[] = "AE_LANG=\\";
 
+#ifdef LOADKBT
+
+EXTERN LONG dos_lseek();
+
+#define KBTMAGIC	0x2771
+
+#define KBTSTDLEN	386
+
+MLOCAL BYTE 	*kbt_buf;
+MLOCAL BYTE	KBTFNAME[25]; /* = "C:\\MULTITOS\\KEYBD.TBL"; */
+MLOCAL VOID	set_kbdtbl( VOID );
+
+typedef struct {
+	BYTE	*unshift;
+	BYTE	*shift;
+	BYTE	*capslock;
+	BYTE	*altunsh;
+	BYTE	*altsh;
+	BYTE	*altcl;
+} KEYTAB;
+
+#endif
+
 
 /*	Get AES cookies		*/
 
@@ -243,12 +286,11 @@ aescookie( cookie, p_value )
 	LONG	*p_value;
 {
 	LONG	*cookjar;
-	BYTE	*old;
 	WORD	status;
 
 	status = FALSE;	
 
-	if ( cookjar = *(LONG*)(0x5a0) )
+	if ( cookjar = ( LONG *)( *(LONG*)(0x5a0)) )
 	{
 	  while( *cookjar )
 	  {
@@ -266,11 +308,10 @@ aescookie( cookie, p_value )
 	return( status );
 }
 
-
 /*	Check to see if MiNT is there 	*/
 
 	WORD
-cMiNt()
+cMiNT( VOID )
 {
 	LONG	value;
 
@@ -351,14 +392,8 @@ s_env( buffer )
 ldaes( inbuffer )
 	BYTE	*inbuffer;
 {
-	WORD		id;
-	PD		*p;
-	LONG		*basepage;
-	LONG		size;
-	BYTE		*name;
-	BYTE		name2[60];
-	BYTE		buffer[30];
 	BYTE		*tail;
+	MLOCAL char blank[2];
 
 	tail = scasb( inbuffer, ' ' );	/* find the tail */
 	if ( *tail == ' ' )		/* Yes	*/
@@ -377,23 +412,24 @@ ldaes( inbuffer )
 	sh_draw( inbuffer );
 	dos_setdir( inbuffer, 0 );
 	sh_write( 0, 0, 0, inbuffer, ad_shtail );
-	sh_draw( " " );
+	blank[0] = ' ';
+	sh_draw( blank );
 }
-
-
-
 
 /*	Set up the initial stuff, do it only once */
 
 	BYTE
-*set_up()
+*set_up( VOID )
 {
 	PD	*p;
 	WORD	id,i;
 	BYTE	*bptr;
 	UWORD	size;
 
-	id = Pgetpid();
+	if (gl_multi)
+		id = ( WORD )Pgetpid();
+	else
+		id = 0;
 	ps_rename( id, "AESSYS.", TRUE );
 	rlr = plr = (PD*)0;
 	gl_curpid = 0;
@@ -413,7 +449,7 @@ ldaes( inbuffer )
 
 	size += 1024;
 
-	if ( bptr = dos_xalloc( (LONG)size, 0x43 ) )
+	if ( bptr = ( BYTE *)dos_xalloc( (LONG)size, 0x43 ) )
 	{
 	  envsize = size;
 
@@ -428,7 +464,7 @@ ldaes( inbuffer )
 
 	  /* Get rid of the argv stuff	*/
 
-	  sh_envrn( &bptr, ARGV );
+	  sh_envrn( ( LONG *)&bptr, ARGV );
 
 	  if ( bptr )	/* find it	*/
 	  {
@@ -437,7 +473,7 @@ ldaes( inbuffer )
 	    *bptr = 0;
 	  }	
 				/* find the PATH=0C: */
-	  sh_envrn( &bptr, PATHEQUAL );
+	  sh_envrn( ( LONG *)&bptr, PATHEQUAL );
 	  
 	  if ( bptr )		/* yes, construct a new one	*/
 	  {	
@@ -465,20 +501,21 @@ ldaes( inbuffer )
 /*	Clean up the struct THEGLO	*/
 
 	VOID
-clr_theglo()
+clr_theglo( VOID )
 {
-	bfill( sizeof(THEGLO), 0, &D );
+	bfill( sizeof(THEGLO), 0, ( BYTE *)&D );
 }
 
 
 	VOID
-main( )
+main( VOID )
 {
 	REG WORD	i;
-	LONG		tree,lvalue;
+	LONG		tree;
 	REG THEGLO	*DGLO;
 	LONG		*ptr;
 	WORD		buffer[4];
+	OBJECT		*obj;
 
 	currpd = idtopd( aesid );
 
@@ -487,12 +524,12 @@ main( )
 	ad_aescnf = (BYTE*)0;		/* GEM.CNF file buffer address	*/
 	ad_shcmd = &DGLO->s_cmd[0];
 	ad_shtail = &DGLO->s_tail[0];
-	ad_path = &DGLO->g_dir[0];
+	ad_path = ( LONG )&DGLO->g_dir[0];
 
-	ad_sysglo = &DGLO->g_sysglo[0];
+	ad_sysglo = ( LONG )&DGLO->g_sysglo[0];
 	al_center = TRUE;			/* center the alert box	*/
 
-	DGLO->s_save = dos_xalloc( (LONG)SIZE_AFILE, 3 );
+	DGLO->s_save = ( BYTE *)dos_xalloc( (LONG)SIZE_AFILE, 3 );
 	DGLO->s_size = SIZE_AFILE;
 
 	gl_recd = FALSE;			/* init event recorder	*/
@@ -535,7 +572,7 @@ main( )
 	ptr = * ((LONG **)0x4f2);	/* RAM header */
 	ptr = (LONG *) ptr[2];		/* ROM header */
 
-	st_lang = (ptr[7] & 0x7ffe0000L) >> 17L;
+	st_lang = ( WORD )((ptr[7] & 0x7ffe0000L) >> 17L);
 	if (st_lang == 8)		/* swiss german */
 		st_lang = 1;
 	else if (st_lang == 7)		/* swiss french */
@@ -544,17 +581,27 @@ main( )
 		st_lang = 0;
 
 	shel_magic = 0x0L;			/* shell magic number	*/
+
+	if (gl_multi) {
+	  if (gl_doitonce)
+	    mt_opendev();	/* install our special AES device */
+	    bi_opendev();	/* install BIOS replacements */
+#if 0
 				/* This is the trap2 AES semaphore */
 					/* ("_MUI") */
-	Psemaphore( 0, 0x5F4D5549L, 0x0L );
+	  Psemaphore( 0, 0x5F4D5549L, 0x0L );
+#else
+	  _inaes = 1;
+#endif
 
 /*
  * ERS: create a semaphore (_SCP) which applications can use to control
  * access to the scrap directory. The AES itself doesn't actually need
  * this semaphore for anything, so we free it right away. - 12/8/92
  */
-	Psemaphore( 0, 0x5F534350L, 0x0L );
-	Psemaphore( 3, 0x5F534350L, 0x0L );
+	  Psemaphore( 0, 0x5F534350L, 0x0L );
+	  Psemaphore( 3, 0x5F534350L, 0x0L );
+	}
 
 	cli();					/* no ticks during init	*/
 	takecpm();				/* take the trap2 vector*/
@@ -568,7 +615,7 @@ main( )
 						/* screen manager 	*/
 	/* New stuff 8/13/91	*/
 
-	ctldown = trap13( 0x0b, -1 ) & 0x0004 ? TRUE : FALSE;
+	ctldown = Kbshift( -1 ) & 0x0004 ? TRUE : FALSE;
 
 	/* Read the system COOKIES	*/
 	
@@ -579,34 +626,33 @@ main( )
 	/* X, X,  LANGUAGE, KEYBOARD	*/
 	if (aesAKP != -1L)
 	{
-	  st_lang = ( aesAKP >> 8 ) & 0x00ff;
+	  st_lang = ( WORD )(( aesAKP >> 8 ) & 0x00ff );
 	  if ( ( st_lang > 6 ) || ( st_lang < 0 ) || ( st_lang == 3 ) )
 	    st_lang = 0;
+#ifdef LOADKBT
+	set_kbdtbl();
+#endif
 	}
 
 	aesDDD = 0;
-	aescookie( 0x5F444444, &aesDDD );	/* _DDD */
+	aescookie( 0x5F444444, ( LONG *)&aesDDD );	/* _DDD */
 	if ( aesDDD )
 	{
 	  Debug1( "_DDD found draw routine at " );
 	  Ndebug1( aesDDD );
 	}
 
-	aesOBD = 0;		  
-	aescookie( 0x5F4F4244, &aesOBD ); 	/* _OBD	*/
-	aesTR2 = 0;
-	aescookie( 0x5F545232, &aesTR2 );	/* _TR2	*/
 
 	/* Read the GEM.CNF and extract any usual variables	*/
 	/* Do this before the rsc_read()			*/
 
 	r_aescnf();				
-	s_aescnf( SETENV, &s_env );		/* get all the env path	*/
-	s_aescnf( AE_DEBUG, &s_debug );		/* get the debug mode	*/
-	s_aescnf( AE_SREDRAW, &s_sredraw );	/* get the redraw mode	*/
-	s_aescnf( AE_TREDRAW, &s_tredraw );	/* get the terminate mode	*/
-	s_aescnf( AE_PORT, &s_sport );		/* get the debug port	*/
-	s_aescnf( AE_LANG, &s_lang );		/* get the language type	*/
+	s_aescnf( SETENV, ( WORD(*)())&s_env );		/* get all the env path	*/
+	s_aescnf( AE_DEBUG, (WORD(*)())&s_debug );	/* get the debug mode	*/
+	s_aescnf( AE_SREDRAW, (WORD(*)())&s_sredraw );	/* get the redraw mode	*/
+	s_aescnf( AE_TREDRAW, (WORD(*)())&s_tredraw );	/* get the terminate mode	*/
+	s_aescnf( AE_PORT, (WORD(*)())&s_sport );	/* get the debug port	*/
+	s_aescnf( AE_LANG, (WORD(*)())&s_lang );	/* get the language type	*/
 
 
 	if ( !rsc_read() )			/* read in resource	*/
@@ -646,7 +692,7 @@ main( )
 
 /* 	Init the current mouse form and ownership	*/
 
-	rs_gaddr(ad_sysglo, R_FRIMG, 0, &ptr);
+	rs_gaddr(ad_sysglo, R_FRIMG, 0, ( LONG *)&ptr);
 	ad_armice = LLGET(ptr[MICE0]);		/* get the arrow mouse	*/	
 	ad_hgmice = LLGET(ptr[MICE2]);		/* get the busy bee	*/
 	if ( gl_moff )
@@ -664,19 +710,20 @@ main( )
 
 	if ( gl_doitonce )
 	{
-	  gsx_moff();
-	  rs_gaddr( ad_sysglo, R_TREE, STARTUP, &tree );
-	  ob_center( tree, &buffer[0] );
-	  ob_draw( tree, 0, MAX_DEPTH );
-	  Fselect( 2000, 0x0L, 0x0L, 0x0L );
-	  ob_draw( ad_stdesk, 0, MAX_DEPTH );	/* clear the box	*/
+	  if (gl_multi)
+	  {
+	    rs_gaddr( ad_sysglo, R_TREE, STARTUP, &tree );
+	    ob_center( tree, ( GRECT *)&buffer[0] );
+	    ob_draw( tree, 0, MAX_DEPTH );
+	    Fselect( 2000, 0x0L, 0x0L, 0x0L );
+	    ob_draw( ad_stdesk, 0, MAX_DEPTH );	/* clear the box	*/
+	  }
 	  gl_doitonce = FALSE;
-	  gsx_mon();
 	}
 
-				/* preget the critical error object */
+				/* preget the critcial error object */
 	for( i = 0; i < MAXERR; i++ )
-	  rs_gaddr( ad_sysglo, R_TREE, ml_alrt[i], &critobj[i] );
+	  rs_gaddr( ad_sysglo, R_TREE, ml_alrt[i], ( LONG *)&critobj[i] );
 
 	if ( !wm_init() )	/* start the window library	*/
 	  goto i_7;
@@ -691,14 +738,14 @@ main( )
 	ini_fsel();	/* initalize file selector	*/
 	
 					/* set file selector string	*/
-	rs_gaddr(ad_sysglo, R_STRING, FSTRING, &ad_fsel);
-	rs_gaddr(ad_sysglo, R_FRSTR, LOADAPP, &ptr);
-	loadapp = *ptr;
+	rs_gaddr(ad_sysglo, R_STRING, FSTRING, ( LONG *)&ad_fsel);
+	rs_gaddr(ad_sysglo, R_FRSTR, LOADAPP, ( LONG *)&ptr);
+	loadapp = ( BYTE *)*ptr;
 
 	/* get the alert strings that SCREEN will need */
 	/* ++ERS 12/16/92 */
-	rs_gaddr( ad_sysglo, R_STRING, STRTPROC, &a_strtproc );
-	rs_gaddr( ad_sysglo, R_STRING, FAILDESK, &a_faildesk );
+	rs_gaddr( ad_sysglo, R_STRING, STRTPROC, ( LONG *)&a_strtproc );
+	rs_gaddr( ad_sysglo, R_STRING, FAILDESK, ( LONG *)&a_faildesk );
 
 	cli();				/* take the critical err	*/
 	gl_ticktime = gsx_tick( tikaddr, &tiksav );
@@ -715,15 +762,20 @@ main( )
 	srchwp( phanwind )->cowner = scr_pd;
 
 					/* get the AES menu		*/
-	rs_gaddr( ad_sysglo, R_TREE, AESMENU, &scr_pd->p_mnaddr );
+	rs_gaddr( ad_sysglo, R_TREE, AESMENU, ( LONG *)&scr_pd->p_mnaddr );
+	if (!gl_multi)
+	{			/* set title to read "TOS" instead of "MultiTOS" */
+	  obj = (OBJECT *)scr_pd->p_mnaddr;
+	  strcpy("  TOS  ", (BYTE *)obj[AESTITLE].ob_spec);
+	}
 	set_desk( scr_pd );	/* set the background window to screen */
-					
+
 	if ( !idesk(1) )	/* allocate a desktop process	*/
 	{
 	  bailout( "Failed to create a desktop process!\r\n" );
 	  goto i_6;
 	}
-					/* create an error process	*/
+ 					/* create an error process	*/
 	if ( ! ( errpd = get_pd( "ERROR", AESSYSTEM ) ) )
 	{
 	  bailout( "Failed to create a critical error process!\r\n" );
@@ -737,16 +789,18 @@ main( )
 	  errpd->p_sysid = -1;
 	}
 
+
 	if ( !ctldown )
 	{
 	  ldaccs();			/* load in accessory	*/
-	  s_aescnf( RUN, &ldaes );	/* load in files from autoaes */
+  	  if (gl_multi)		/* for TESTING only */
+	    s_aescnf( RUN, (WORD(*)())&ldaes );	/* load in files from autoaes */
 	}
 
 	if ( ad_aescnf )
 	{
 	  Debug6( "Free aescnf buffer\r\n" );
-	  dos_free( ad_aescnf );
+	  dos_free( ( LONG )ad_aescnf );
 	  ad_aescnf = (BYTE*)0;
 	}
 
@@ -760,7 +814,8 @@ main( )
 	gr_arrow( aesid );
 	
 	rundisp();			/* run dsptch forever	*/
-
+	Debug1("Main: Return from rundisp()\r\n");
+	
 	a_rezword = b_rezword;
  
 	currpd = idtopd( aesid );
@@ -779,15 +834,17 @@ i_6:
 	{
 	  D.s_size = 0;
 	  Debug6( "Free shel_put memory\r\n" );
-	  dos_free( D.s_save );
+	  dos_free( ( LONG )D.s_save );
 	}
 
 	gsx_mfree();			/* free blt memory	*/
 	Debug6( "Free blt memory\r\n" );
 
-	dos_free( mn_addr );		/* menu bar address	*/		
-/*	free_accs(); 	*/		/* free up the acc's	*/
-/*	freepds();	*/		/* free the PD memory	*/
+	dos_free( ( LONG )mn_addr );		/* menu bar address	*/		
+
+	/* free_accs(); */			/* free up the acc's	*/
+	
+	/* freepds(); */			/* free the PD memory	*/
 
 	Debug6( "Free window library memory\r\n" );
 
@@ -806,19 +863,20 @@ i_6:
 i_7:
 	cli();			
  	gl_ticktime = gsx_tick( tiksav, &tiksav );
-	Debug6( "Returns trap 2\r\n" );
 	givecpm();			/* return trap2 vector	*/
-	Debug6( "Free runacc memory\r\n" );
-	dos_free( runacc );
+	dos_free( ( LONG )runacc );
 	sti();
 
 	waitforaes();			/* get the semaphore */
+#if 0
 					/* destroy the semaphore */
 	Psemaphore( 1, 0x5F4D5549L, 0x0L );
-
+#else
+	_inaes = 0;
+#endif
 	if ( ad_aescnf )
 	{
-	  dos_free( ad_aescnf );
+	  dos_free( ( LONG )ad_aescnf );
 	  ad_aescnf = (BYTE*)0;
 	}	  
 
@@ -836,8 +894,15 @@ i_7:
 set_cache( newcacr )
 	REG LONG newcacr;
 {
+#if 0
 	asm( ".dc.w $4e7a,$0002" );	/* movec.l cacr,d0	*/
 	asm( ".dc.w $4e7b,$7002" );	/* movec.l d7,cacr	*/
+#endif
+	#pragma inline asm_c1()	{ "$4e7a"; "0002"; }
+
+	#pragma inline asm_c2()	{ "$4e7b"; "$7002"; }
+
+	return( 0L );			/* Return a dummy LONG  */
 }
 
 
@@ -848,7 +913,7 @@ set_cache( newcacr )
 */
 
 	VOID
-r_aescnf()
+r_aescnf( VOID )
 {
 	WORD	handle,bsize;
 	BYTE	dta[60];
@@ -858,15 +923,15 @@ r_aescnf()
 	strcpy( AESCNF, name );
 	name[0] = *((WORD*)0x446L ) + 'A';	/* get the boot device	*/
 
-	dos_dta( dta );
+	dos_dta( ( LONG )dta );
 					/* search GEM.CNF	*/
-	if ( dos_sfirst( name, 0 ) )
+	if ( dos_sfirst( ( LONG )name, 0 ) )
 	{
-	  lptr = &dta[26];
-	  if ( ad_aescnf = dos_xalloc( (*lptr) + 1 , 3 ) )
+	  lptr = ( LONG *)&dta[26];
+	  if ( ad_aescnf = ( BYTE *)dos_xalloc( (*lptr) + 1 , 3 ) )
 	  {				/* read inf file	  */
 	    handle = dos_open( name, 0 );
-	    bsize = dos_read( handle, (WORD)(*lptr), ad_aescnf );
+	    bsize = dos_read( handle, (WORD)(*lptr), ( LONG )ad_aescnf );
 	    dos_close( handle );
 	    ad_aescnf[bsize] = 0;	/* end of file mark	*/
 	  }
@@ -880,13 +945,13 @@ r_aescnf()
 	name[0] = *((WORD*)0x446L ) + 'A';	/* get the boot device	*/
 
 					/* search GEM.CNF	*/
-	if ( dos_sfirst( name, 0 ) )
+	if ( dos_sfirst( ( LONG )name, 0 ) )
 	{
-	  lptr = &dta[26];
-	  if ( ad_aescnf = dos_xalloc( (*lptr) + 1 , 3 ) )
+	  lptr = ( LONG *)&dta[26];
+	  if ( ad_aescnf = ( BYTE *)dos_xalloc( (*lptr) + 1 , 3 ) )
 	  {				/* read inf file	  */
 	    handle = dos_open( name, 0 );
-	    bsize = dos_read( handle, (WORD)(*lptr), ad_aescnf );
+	    bsize = dos_read( handle, (WORD)(*lptr), ( LONG )ad_aescnf );
 	    dos_close( handle );
 	    ad_aescnf[bsize] = 0;	/* end of file mark	*/
 	  }
@@ -929,7 +994,7 @@ r_aescnf()
 	WORD
 s_aescnf( name, function )
 	BYTE	*name;
-	WORD	(*function)();
+	WORD	(*function)( BYTE * );
 {
 	BYTE	*addr;
 	BYTE	*dest;
@@ -969,7 +1034,7 @@ s_aescnf( name, function )
 */
 
 	WORD
-pred_dinf()
+pred_dinf( VOID )
 {
 	WORD		i;
 	WORD		res;
@@ -978,7 +1043,6 @@ pred_dinf()
 	BYTE		*pbuf;
 	REG BYTE	*temp;
 	WORD		defdrv;
-/*	BYTE		*chrptr;*/
 
 	gl_vdo = 0x0L;
 				/* _VDO */		/* 7/17/92 */
@@ -986,20 +1050,16 @@ pred_dinf()
 
 	bsize = sh_get( (BYTE*)0, -1 );	/* Inquire the size */
 
-	if ( !( pbuf = dos_xalloc( (LONG)((UWORD)bsize), 3 ) ) )
+	if ( !( pbuf = ( BYTE *)dos_xalloc( (LONG)((UWORD)bsize), 3 ) ) )
 	{
-	  fm_alert( 1, "[1][AES - No inf file memory][ OK ]" );
-	  return;
+	  fm_alert( 1, ( LONG )"[1][AES - No inf file memory][ OK ]" );
+	  return( 0 );
 	}
 
-#if 0
-	change = FALSE;
-#else
 	change = TRUE;			/* changed 1/7/93 ++ERS */
-#endif
 	sh_get( pbuf, bsize );
 
-        rom_ram( 3, pbuf );		/* res is default from ROM	*/
+	fh = -1;		/* no .inf file read in yet */
 
 /* set up defaults */
  	adeskp[0] = 0x41;	/* 4 = dithered, 1 = black */
@@ -1015,7 +1075,7 @@ pred_dinf()
 	if ( isdrive() )		/* there is a disk	*/
 	{
 	  defdrv = dos_gdrv();		/* save default drive	*/
-	  dos_chdir("\\");		/* open newdesk.inf	*/
+	  dos_chdir( ( LONG )"\\");	/* open newdesk.inf	*/
 	  fh = dos_open( "NEWDESK.INF", 0x0 );
 	  if ( fh < 0 ) 		/* no file 		*/
 	  {				/* try desktop.inf	*/
@@ -1026,8 +1086,9 @@ pred_dinf()
 	      {
 	        do_cdir( 2, "\\" );
 	        fh = dos_open( "NEWDESK.INF", 0x0 );
-		if ( fh < 0 )		/* failed to open	*/
+		if ( fh < 0 ) {		/* failed to open	*/
 	          fh = dos_open( infdata, 0x0 );
+		}
 	      }
 	      else
 	        goto p_1;
@@ -1036,7 +1097,7 @@ pred_dinf()
 
 	  if ( fh >= 0 ) 		/* if no error then	*/
 	  {				/* read inf file	*/
-	    bsize = dos_read( fh, SIZE_AFILE, pbuf );
+	    bsize = dos_read( fh, SIZE_AFILE, ( LONG )pbuf );
 	    dos_close(fh);
 	    change = TRUE;
 	    dos_sdrv( defdrv );		/* set it back to default	*/
@@ -1045,6 +1106,11 @@ pred_dinf()
 					/* if we read it from disk, 	*/
 					/* reschange may have changed.	*/
 p_1:
+	if (fh < 0)
+		rom_ram( 3, pbuf );	/* res is default from ROM	*/
+					/* we only need to do this if   */
+					/* there was no .inf file 	*/
+					/* added 2/9/93 hmk		*/
 	if ( change )
 	{
 	  temp = pbuf;
@@ -1064,7 +1130,7 @@ p_1:
 	          if ( autoexec )	
 	          {
 		    temp += 2;		/* get the flag		*/
-		    temp = scan_2( temp, &g_flag );
+		    temp = scan2_2( temp, &g_flag );
 		    temp = escan_str( temp, &g_autoboot[0] );
 	          }
 	          break;
@@ -1079,56 +1145,73 @@ p_1:
 		  temp += 2;
 		  for (i = 0; i < 3; i++)
 		  {
-		    temp = scan_2(temp, &adeskp[i]);
-		    temp = scan_2(temp, &awinp[i]);
+		    temp = scan2_2(temp, &adeskp[i]);
+		    temp = scan2_2(temp, &awinp[i]);
 		  }
 		  break;
 		case 'E':
+
 		  if ( LONGFRAME )
 		  {
-		    scan_2( temp+11, &cache );	/* fixed 6/26/90 Mui	*/
+		    scan2_2( temp+11, &cache );	/* fixed 6/26/90 Mui	*/
 						/* fixed 7/17/92	*/
 		    if ( cache & 2 )
 		      set_cache( CACHE_ON );
 		  }
 		  else
 		  {		/* turn on the bit ?		*/
-		    trap14( ( ( res & 0xF0 ) >> 4 ) ?  0x00400001L : 0x00400000L );
+		    scan2_2( temp + 5, &res );		/* 02/16/93 ERS and CJG */
+		    xbios( ( ( res & 0xF0 ) >> 4 ) ?  0x00400001L : 0x00400000L );
 		  }
+
+
 					/* if sparrow mode 7/17/92	*/
 		  if ( ( gl_vdo & HIGHWORD ) == FALCON )	
 		  {			/* not an extended mode 	*/	
 		    if ( gl_rschange )	/* 7/21/92 */
 		    {
-		      temp = save_2( temp+14, a_rezword >> 8 ); 	
-		      save_2( temp, a_rezword );	
+		      temp = save2_2( temp+14, a_rezword >> 8 ); 	
+		      save2_2( temp, a_rezword );	
 		    }
 		    else
-		    {	
-		      if ( *(temp+14) != 0xD )
+		    {
+		      if ( *(temp+8) == 0xD || *(temp+14) == 0xD )
 		      {
-		        temp += 14;
-		        temp = scan_2( temp, &res );
-		        a_rezword = res << 8;
-		        temp = scan_2( temp, &res ); 	
-		        a_rezword |= res;  	
+			temp += 5;
+			scan2_2(temp, &res);
+			a_rezword = res2mode(res & 0x0F);
 		      }
 		      else
-		        break;
+		      {
+		        temp += 14;
+		        temp = scan2_2( temp, &res );
+		        a_rezword = res << 8;
+		        temp = scan2_2( temp, &res ); 	
+		        a_rezword |= res;
+	/* VGA monitors can't display 80 column true color modes */
+			if (mon_type() == 2 &&	/* VGA monitor */
+			    (a_rezword & NUMCOLS) == BPS16 &&
+			    (a_rezword & COL80) )
+			{
+			  a_rezword &= ~NUMCOLS;
+			  a_rezword |= BPS8;
+			}
+		      }
 		    }
 		  }	/* regular mode */
 	 	  else
 	 	  {
 		    temp += 5;		/* skip other envr stuff	*/
-		    scan_2(temp, &res);	/* don't get the return code	*/
+		    scan2_2(temp, &res);	/* don't get the return code	*/
 
 		    if ( gl_rschange )	/* if we've been here before	*/
-		      save_2( temp, (res & 0xF0 )|( res_type(gl_restype) ));
+		      save2_2( temp, (res & 0xF0 )|( res_type(gl_restype) ));
 		    else
 		    {
 		      res &= 0xF;
 		      gl_rschange = FALSE;
 		      pref_save = res;	/* Set the desktop res number 	*/
+		      a_rezword = res2mode(res);
 		      if ( !sys_reschange( res_handle( res ) ) )
 		        change = FALSE;	/* NO no res change		*/
 		    }
@@ -1145,7 +1228,7 @@ p_1:
 				/*  desk accessories			*/
 	autoexec = FALSE;
 	sh_put( pbuf, SIZE_AFILE );
-	dos_free( pbuf );
+	dos_free( ( LONG )pbuf );
 	return ( change );
 }
 
@@ -1160,7 +1243,299 @@ bailout( ptr )
 	BYTE	*ptr;
 {
 				/* Must go to the screen */
-	trap( 9, ptr );
-	trap( 9, "Please reboot the machine!" );
-	while( !trap13( 1,2 ) );
+	Cconws( ptr );
+	Cconws( "Please reboot the machine!" );
+	while( !Bconstat( 2 ) );
+}
+
+#ifdef LOADKBT
+
+/*
+ *	Try to read keyboard table from disk
+ */
+	MLOCAL VOID
+set_kbdtbl()
+{
+	WORD	fd;
+	KEYTAB	*kbtp;
+	BYTE	*p;
+	LONG	len;
+	WORD	hdr;	/* header containig magic word */
+
+	strcpy("C:\\MULTITOS\\KEYBD.TBL", KBTFNAME);
+	KBTFNAME[0] = ( isdrive() & 0x4 ) ? 'C' : 'A';
+	if ( ( fd = dos_open(KBTFNAME, RMODE_RD) ) >= 0 )
+	{
+	  len = dos_lseek(fd, 2, 0L);
+	  if (len <= 0L)
+		goto sl_end;
+	  dos_lseek(fd, 0, 0L);
+	  if ( dos_read( fd, (WORD)sizeof(WORD), (LONG)&hdr ) <= 0 )
+		goto sl_end;
+	  if (hdr != KBTMAGIC)	/* check magic word to see if it's a kbt */
+		goto sl_end;  
+	  if ((kbt_buf = dos_xalloc(len, 0)) == NULL)
+		goto sl_end;
+	  if ( dos_read( fd, (WORD) len, (LONG)kbt_buf ) > 0 )
+	  {
+		kbtp = (KEYTAB * ) Keytbl(-1L, -1L, -1L);
+		kbtp->unshift = kbt_buf;	/* normal key table */
+		kbtp->shift = (BYTE *) (kbt_buf + 128L); /* shifted */
+		kbtp->capslock = (BYTE *) (kbt_buf + 256L); /* caps lock */
+		/*
+ 		 * are there tables for the alternate key?
+		 */
+		if (len > KBTSTDLEN) {
+			kbtp->altunsh = (BYTE *) (kbt_buf + 384L);
+			/* the tables are nul terminated */
+			for (p = kbtp->altunsh; *p; p++);
+			kbtp->altsh = ++p;
+			for (p = kbtp->altsh; *p; p++);
+			kbtp->altcl = ++p;
+		}
+	  }
+sl_end:
+	  dos_close( fd );
+	}
+}
+#endif
+
+
+
+
+
+
+/*	Scan off and convert the next two hex digits and return with
+	pcurr pointing one space past the end of the four hex digits
+*/
+
+	BYTE
+*scan2_2(pcurr, pwd)
+	REG BYTE		*pcurr;
+	REG UWORD		*pwd;
+{
+	REG UWORD		temp;
+	
+	temp = 0x0;
+	temp |= hex2_dig(*pcurr++) << 4;
+	temp |= hex2_dig(*pcurr++);
+	if (temp == 0x00ff)
+	  temp = NIL;
+	*pwd = temp;
+	pcurr++;
+	return(	pcurr );
+}
+
+
+/*	Reverse of scan2_2()	*/
+
+	BYTE
+*save2_2(pcurr, wd)
+	REG	BYTE		*pcurr;
+	UWORD		wd;
+{
+	*pcurr++ = uhex2_dig((wd >> 4) & 0x000f);
+	*pcurr++ = uhex2_dig(wd & 0x000f);
+	*pcurr++ = ' ';
+	return(	pcurr );
+}
+
+
+/*	Reverse of hex_dig()	*/
+
+	BYTE
+uhex2_dig(wd)
+	REG WORD		wd;
+{
+	if ( (wd >= 0) && (wd <= 9) )
+	  return(wd + '0');
+	
+	if ( (wd >= 0x0a) && (wd <= 0x0f) )
+	  return(wd + 'A' - 0x0a);
+
+	return(' ');
+}
+
+
+
+
+/*
+*	Convert a single hex ASCII digit to a number
+*/
+
+	WORD
+hex2_dig(achar)
+	REG BYTE		achar;
+{
+	if ( (achar >= '0') && (achar <= '9') )
+	  return(achar - '0');
+	
+	if ( (achar >= 'A') && (achar <= 'F') )
+	  return(achar - 'A' + 10);
+
+	return(0);
+}
+
+
+/*
+ * MiNT BIOS device replacement.
+ * Under MiNT+MultiTOS, we redirect device -1 to point to this device,
+ * to that old (buggy) programs that mix GEM and BIOS calls will
+ * actually get all their input from the AES; i.e. Bconout(2) will
+ * return "true" only if there is data available in the process' AES
+ * buffer.
+ */
+
+struct kerinfo *bi_kernel;
+
+#define BI_FWRITE (*bi_kernel->dos_tab[0x40])
+#define BI_GETPID (*bi_kernel->dos_tab[0x10b])
+#define BI_SYIELD (*bi_kernel->dos_tab[0xff])
+#define BI_FCNTL  (*bi_kernel->dos_tab[0x104])
+
+GLOBAL int consfd;
+
+LONG BID_open(FILEPTR *f)
+{
+	(*bi_kernel->debug)("MT_open");
+	f->flags |= O_TTY;
+	return 0;
+}
+
+/* BUG: we only read 1 (long word) character at a time. That's fine
+ * for what we're going to use this for (namely emulation
+ * of BIOS I/O)
+ */
+
+LONG BID_read(FILEPTR *f, char *buf, LONG bytes)
+{
+	WORD pid;
+	PD *pd;
+	REG CQUEUE *qptr;
+	REG LONG r;
+
+	pid = (WORD) BI_GETPID();
+	if (pid <= 0) return -1L;
+	pd = systopd(pid);
+	if (!pd) return 0;
+
+	(*bi_kernel->debug)("BID_read(%ld)", bytes);
+	qptr = &pd->p_cda.c_q;
+	while (!qptr->c_cnt) {
+		BI_SYIELD();
+	}
+/* BUG: technically we should grab the AES semaphore before
+ * dequeueing characters. However, we're in supervisor mode
+ * here, so no task switches can happen; and I'm not
+ * certain that the current process doesn't already have the
+ * AES semaphore!
+ */
+
+	r = (UWORD) dq( pd );
+	r = ((r & 0x0000ff00L) << 8) | (r & 0x00ffL);
+	*((long *)buf) = r;
+	(*bi_kernel->debug)("BID_read: result is %lx", r);
+	return 4L;
+}
+
+LONG BID_write(FILEPTR *f, char *buf, LONG bytes)
+{
+	long ret = 0;
+/* BUG: the O_NDELAY flag doesn't work; doesn't matter,
+ * we're the only legitimate users of this device
+ */
+	buf += 3;	/* point to the character part of the longword */
+	while (bytes > 0) {
+	    if (BI_FWRITE(consfd, 1L, buf) <= 0)
+		break;
+	    buf += 4; bytes -= 4; ret+= 4;
+	}
+	return ret;
+}
+
+#define FIONREAD	(('F'<< 8) | 1)
+#define FIONWRITE	(('F'<< 8) | 2)
+
+LONG BID_ioctl(FILEPTR *f, WORD mode, void *buf)
+{
+	PD *p;
+	LONG *r = (LONG *)buf;
+	CQUEUE *qptr;
+
+	if (mode == FIONREAD) {
+		p = systopd( BI_GETPID() );
+		if (!p) return -1L;
+		qptr = &p->p_cda.c_q;
+		*r = qptr->c_cnt;
+	} else if (mode == FIONWRITE) {
+		*r = 1L;
+	} else {
+/* note that the kernel interface wants arguments in a different order
+ * than we get, hence the reversal
+ */
+		return BI_FCNTL(consfd, buf, mode);
+	}
+	return 0;
+}
+
+LONG BID_error(FILEPTR *f)
+{
+	return -1;
+}
+
+LONG BID_close(FILEPTR *f, WORD pid)
+{
+	return 0;
+}
+
+/*
+ * BUG: Fselect won't work. We don't care, we don't use it.
+ */
+LONG BID_select(FILEPTR *f, LONG p, WORD mode)
+{
+	return 1L;
+}
+
+VOID BID_unselect(FILEPTR *f, LONG p, WORD mode)
+{
+}
+
+DEVDRV bi_devinfo = {
+BID_open,	/* open */
+BID_write,	/* write */
+BID_read,	/* read */
+(LONG (*)(FILEPTR *, LONG, WORD))BID_error,	/* lseek */
+BID_ioctl,	/* ioctl */
+(LONG (*)(FILEPTR *, WORD *, WORD))BID_error,	/* datime */
+BID_close,	/* close */
+BID_select,	/* select */
+BID_unselect	/* unselect */
+};
+
+MLOCAL struct tty aestty;
+
+struct dev_descr BID_descr = {
+	&bi_devinfo,
+	0,
+	O_TTY,
+	&aestty
+};
+
+VOID
+bi_opendev( )
+{
+	bi_kernel = (struct kerinfo *)Dcntl(DEV_INSTALL, "U:\\DEV\\AES_BIOS",
+						&BID_descr);
+
+	biosfd = (WORD)Fopen("U:\\DEV\\AES_BIOS", 2);
+	if (biosfd <= 0)
+		bailout("Unable to open AES BIOS device\r\n");
+
+/* open "consolefd" as a global file */
+	consfd = (WORD)Fopen("U:\\DEV\\CONSOLE", 0x1002);
+
+/* now redirect our CON: handle to point at AES_BIOS, so that all of our
+ * children will do their BIOS I/O through the AES_BIOS device
+ */
+	Fforce(-1, biosfd);
 }

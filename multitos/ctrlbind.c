@@ -1,33 +1,14 @@
 /*	CTRLBIND.C			7/26/91			D.Mui	*/
 			
-#include <portab.h>
-#include <crysbind.h>
-#include <obdefs.h>
+#include "portab.h"
+#include "crysbind.h"
+#include "obdefs.h"
+#include "mnstuf.h"
 
+#include "pmisc.h"
 
 EXTERN  WORD	crystal();
 EXTERN	BYTE	ctrl_cnts[];
-
-/* Structure for passing menu data */
-typedef struct _menu
-{
-   OBJECT *mn_tree;		/* Object tree of the menu */
-   WORD   mn_menu;		/* Parent of the menu items*/
-   WORD   mn_item;		/* Starting menu item      */
-   WORD   mn_scroll;		/* scroll flag for the menu*/
-}MENU;
-
-
-/* Structure for the Menu Settings */
-typedef struct _mn_set
-{
-   LONG   Display;		/* The display delay      */
-   LONG   Drag;			/* The drag delay         */
-   LONG   Delay;		/* The Arrow Delay        */
-   LONG   Speed;		/* The scroll speed delay */
-   WORD   Height;		/* The menu scroll height */
-}MN_SET;
-
 
 typedef struct cblk
 {
@@ -62,7 +43,7 @@ crys_if( opcode )			/* The beginning of the vortex. Gem  */
 	for( i = 1; i < C_SIZE; i++ )
 	  control[i] = *pctrl++;
 
-	crystal( &c );			
+	crystal( (LONG) &c );			
 	return( RET_CODE );		
 }					
 					
@@ -70,19 +51,19 @@ crys_if( opcode )			/* The beginning of the vortex. Gem  */
 	VOID
 kickaes()
 {
-	kickit( &c );
+	kickit( (LONG) &c );
 }
 
  					
 	UWORD
 appl_init()
 {
-	c.cb_pcontrol = &control[0]; 
-	c.cb_pglobal = &global[0];
-	c.cb_pintin = &int_in[0];
-	c.cb_pintout = &int_out[0];
-	c.cb_padrin = &addr_in[0];
-	c.cb_padrout = &addr_out[0];
+	c.cb_pcontrol = (long)(&control[0]); 
+	c.cb_pglobal = (long)(&global[0]);
+	c.cb_pintin = (long)(&int_in[0]);
+	c.cb_pintout = (long)(&int_out[0]);
+	c.cb_padrin = (long)(&addr_in[0]);
+	c.cb_padrout = (long)(&addr_out[0]);
 
 	crys_if( APPL_INIT );
 	return( RET_CODE );
@@ -102,7 +83,7 @@ appl_exit()
 appl_find( name )
 	BYTE	*name;
 {
-	addr_in[0] = name;
+	addr_in[0] = (LONG)name;
 	crys_if( APPL_FIND );
 	return( int_out[0] );
 }
@@ -115,7 +96,7 @@ appl_search( mode, name, type, id )
 	WORD	*type,*id;
 {
 	int_in[0] = mode;
-	addr_in[0] = name;
+	addr_in[0] = (LONG)name;
 	crys_if( APPL_SEARCH );
 	*type = int_out[1];
 	*id = int_out[2];
@@ -140,7 +121,7 @@ appl_write(rwid, length, pbuff)
 {
 	AP_RWID = rwid;
 	AP_LENGTH = length;
-	AP_PBUFF = pbuff;
+	AP_PBUFF = (LONG)pbuff;
 	return( crys_if(APPL_WRITE) );
 }
 
@@ -218,7 +199,7 @@ form_alert( button, string )
 	BYTE	*string;
 {
 	FM_DEFBUT = button;
-	FM_ASTRING = string;
+	FM_ASTRING = (LONG)string;
 	return( crys_if( FORM_ALERT ) );
 }
 
@@ -249,9 +230,12 @@ fsel_exinput(pipath, pisel, pbutton, label)
 	WORD		*pbutton;
 	BYTE		*label;
 {
+	BYTE **addr;
+
 	FS_IPATH = pipath;
 	FS_ISEL = pisel;
-	FS_LABEL = label;
+	addr = (BYTE **)&FS_LABEL;
+	*addr = (BYTE *)label;
 /*
 	control[0] = FSEL_EXINPUT;
 	control[1] = 0;
@@ -301,7 +285,7 @@ graf_dragbox(w, h, sx, sy, xc, yc, wc, hc, pdx, pdy)
 
 
 
-	WORD
+	VOID
 graf_mkstate(pmx, pmy, pmstate, pkstate)
 	WORD		*pmx, *pmy, *pmstate, *pkstate;
 {
@@ -312,6 +296,27 @@ graf_mkstate(pmx, pmy, pmstate, pkstate)
 	*pkstate = GR_KSTATE;
 }
 
+
+
+	WORD
+graf_rwind(xorigin, yorigin, wmin, hmin, grec, pwend, phend)
+	WORD		xorigin, yorigin, wmin, hmin;
+	GRECT		*grec;
+	WORD		*pwend, *phend;
+{
+	GR_I1 = xorigin;
+	GR_I2 = yorigin;
+	GR_I3 = wmin;
+	GR_I4 = hmin;
+	GR_I5 = grec->g_x;
+	GR_I6 = grec->g_y;
+	GR_I7 = grec->g_w;
+	GR_I8 = grec->g_h;
+	crys_if( GRAF_RWIN );
+	*pwend = GR_O1;
+	*phend = GR_O2;
+	return( RET_CODE );
+}
 
 
 	WORD
@@ -335,7 +340,7 @@ graf_slidebox(tree, parent, obj, isvert)
 	OBJECT		*tree;
 	WORD		parent,obj,isvert;
 {
-	GR_TREE = tree;
+	GR_TREE = (LONG)tree;
 	GR_PARENT = parent;
 	GR_OBJ = obj;
 	GR_ISVERT = isvert;
@@ -350,7 +355,7 @@ graf_watchbox(tree, obj, instate, outstate)
 	WORD		obj;
 	UWORD		instate, outstate;
 {
-	GR_TREE = tree;
+	GR_TREE = (LONG)tree;
 	GR_OBJ = obj;
 	GR_INSTATE = instate;
 	GR_OUTSTATE = outstate;
@@ -364,7 +369,7 @@ menu_bar(tree, showit)
 	OBJECT		*tree;
 	WORD		showit;
 {
-	MM_ITREE = tree;
+	MM_ITREE = (LONG)tree;
 	SHOW_IT = showit;
 	return( crys_if(MENU_BAR) );
 }
@@ -496,7 +501,7 @@ objc_find(tree, startob, depth, mx, my)
 	OBJECT		*tree;
 	WORD		startob, depth, mx, my;
 {
-	OB_TREE = tree;
+	OB_TREE = (LONG)tree;
 	OB_STARTOB = startob;
 	OB_DEPTH = depth;
 	OB_MX = mx;
@@ -504,6 +509,18 @@ objc_find(tree, startob, depth, mx, my)
 	return( crys_if( OBJC_FIND ) );
 }
 
+	WORD
+objc_xfind(tree, startob, depth, mx, my)
+	OBJECT		*tree;
+	WORD		startob, depth, mx, my;
+{
+	OB_TREE = (LONG)tree;
+	OB_STARTOB = startob;
+	OB_DEPTH = depth;
+	OB_MX = mx;
+	OB_MY = my;
+	return( crys_if( OBJC_XFIND ) );
+}
 
 	WORD
 objc_offset(tree, obj, poffx, poffy)
@@ -511,7 +528,7 @@ objc_offset(tree, obj, poffx, poffy)
 	WORD		obj;
 	WORD		*poffx, *poffy;
 {
-	OB_TREE = tree;
+	OB_TREE = (LONG)tree;
 	OB_OBJ = obj;
 	crys_if(OBJC_OFFSET);
 	*poffx = OB_XOFF;
@@ -605,6 +622,10 @@ wind_get(w_handle, w_field, pw1, pw2, pw3, pw4)
 {
 	WM_HANDLE = w_handle;
 	WM_WFIELD = w_field;
+	WM_IX = *pw1;
+	WM_IY = *pw2;
+	WM_IW = *pw3;
+	WM_IH = *pw4;
 	crys_if( WIND_GET );
 	*pw1 = WM_OX;
 	*pw2 = WM_OY;

@@ -10,6 +10,8 @@
 /*	iasync return 0 for error			4/23/91 	*/
 /*	Change at mwait for Mint OS	7/23/91		D.Mui		*/
 /*	Change at acancel( p )		7/24/91		D.Mui		*/
+/*	Convert to Lattice C 5.51	02/25/93	C.Gee		*/
+/*	Force the use of prototypes					*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -26,17 +28,14 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <aesmint.h>
+#include "machine.h"
+#include "dispvars.h"
+#include "mintbind.h"
 						/* in OPTIMIZE.C	*/
 						/* in DSPTCH88.C	*/
-EXTERN	PD	*ch_mowner();
 EXTERN	WORD	cu_button;
 EXTERN	WORD	gl_bpend;
 EXTERN	LONG	CMP_TICK;
@@ -66,7 +65,7 @@ EXTERN	PD	*scr_pd;
 	  e = &p->p_evb[i];
 	  if ( !e->e_mask )
 	  {
-	    bfill( sizeof(EVB), 0, e );
+	    bfill( sizeof(EVB), 0, ( BYTE *)e );
 	    break;
 	  }
 	}
@@ -137,8 +136,9 @@ takeoff( e )
 {
 	REG LONG	c;
 /*	LONG		old;*/
+	REG WORD	oldsr;
 
-	cli();
+	oldsr = spl7();
 
 	if ( !e->e_pred )
 	  *(e->e_head) = e->e_link;
@@ -159,7 +159,7 @@ takeoff( e )
 
 	e->e_mask = 0;
 
-	sti();
+	spl(oldsr);
 }
 
 
@@ -190,7 +190,7 @@ mwait( mask )
           p->p_prvstate = p->p_state;
 	  p->p_state = PS_MWAIT;	/* wait for event	*/
 /*	  Debug0( "Mwait calls mwait\r\n" );	*/
-	  if ( !dsptch( p ) )
+	  if ( !dsptch() )
 	  {
 	    Debug1( "Mwait calls dsptch fails\r\n" );
 	    while(1)
@@ -223,20 +223,25 @@ iasync( afunc, aparm )
 	MOBLK		mob;
 /*	LONG		old;*/
 	WORD		ret,mask;
+	WORD		oldsr;
 	
-	if ( !( e = get_evb( currpd ) ) )
+	if ( !( e = get_evb( currpd ) ) ) {
+	  Debug7("iasync: no evb\r\n");
 	  return( (EVSPEC)FALSE );
+	}
 	  
 	e->e_nextp = currpd->p_evlist;		/* link the EVB to the	*/
 	currpd->p_evlist = e;			/* PD evlist		*/
-	e->e_pd = currpd;
+	e->e_pd = (BYTE *)currpd;
 						/* find a free bit in	*/
 						/*   in the mask	*/
 
 	for (e->e_mask=1; currpd->p_evbits & e->e_mask ; e->e_mask <<= 1);
 
-	if ( !e->e_mask )
+	if ( !e->e_mask ) {
+	  Debug7("iasync: e_mask is 0\r\n");
 	  return( (EVSPEC) 0 );
+	}
 
 	mask = e->e_mask;
 	currpd->p_evbits |= e->e_mask;
@@ -244,11 +249,11 @@ iasync( afunc, aparm )
 	switch( afunc )
 	{
 	  case AQRD: 
-		ret = aqueue( FALSE, e, aparm );
+		ret = aqueue( FALSE, e, ( QPB *)aparm );
 		goto i_3;
 
 	  case AQWRT:	
-		ret = aqueue( TRUE, e, aparm );
+		ret = aqueue( TRUE, e, ( QPB *)aparm );
 i_3:		
 		if ( !e->e_mask )	/* O.K */
 		{
@@ -262,6 +267,7 @@ i_3:
 		  currpd->p_evbits ^= mask;
 		  currpd->p_evlist = e->e_nextp;
 		  e->e_mask = 0;
+		  Debug7("iasync: aqueue returns 0\r\n");
 		  return( (EVSPEC)0 );
 		}
 
@@ -270,11 +276,12 @@ i_3:
 	  case ADELAY: 		
 		if ( !aparm )		/* # of ticks to wait	*/
 		{
+		  Debug7("iasync: aparm is 0\r\n");
 		  zombie(e);
 		  return( (EVSPEC)0 );
 		}
 		
-		cli();
+		oldsr = spl7();
 
 		if ( tel )
 		  tel->e_parm = CMP_TICK;
@@ -309,7 +316,7 @@ i_3:
 		CMP_TICK = tel->e_parm;
 		NUM_TICK = 0x0L;
 
-		sti();
+		spl(oldsr);
 		break;
 
 			
@@ -334,14 +341,19 @@ i_3:
 			
 	  case AMOUSE:			/* link to the CDA also	*/
 					/* amouse(e,aparm);	*/
-		LBCOPY( &mob, aparm, sizeof(MOBLK));
+		LBCOPY( ( BYTE *)&mob, ( BYTE *)aparm, sizeof(MOBLK));
 					/* if already in (or	*/
 					/*   out) signal	*/
 					/*   immediately	*/
-		if ( mob.m_out != inside( cu_xrat, cu_yrat, &mob.m_x ) )
+		
+		if ( mob.m_out != inside( cu_xrat, cu_yrat, ( GRECT *)&mob.m_x ) )
+		{
+		  Debug7("iasync: AMOUSE: Enter zombie\r\n");
 	  	  zombie(e);
+		} 
 		else
 		{
+		  Debug7("iasync: AMOUSE: handling rect\r\n");
 	  	  if ( mob.m_out )
 		    e->e_flag |= EVMOUT;
 	  	  else
@@ -358,7 +370,7 @@ i_3:
 
 		if ( aparm & 0x1L )	/* Left button?			*/
 		{			/* Yes then check for ownership	*/
-		  if ( ch_mowner( cu_button ) != currpd )
+		  if ( ch_mowner( cu_button, 1 ) != currpd )
 		    goto mui;
 		}
 
@@ -382,7 +394,7 @@ mui:			/* increment counting semaphore to show	*/
 		}
 		break;
 	}
-	
+	Debug7("iasync: aqueue returns e_mask:");Ndebug7((LONG)e->e_mask);
 	return( (EVSPEC) e->e_mask );
 }
 

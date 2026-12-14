@@ -11,6 +11,8 @@
 /*	Make used_acc as global	7/16/90		D.Mui			*/
 /*	Start the process in to be suspended state 8/9/90	D.Mui	*/
 /*	Big change at ldaccs() sndcli()		9/25/90		D.Mui	*/
+/*	Convert to Lattice C 5.51		2/17/93		C.Gee	*/
+/*	Force the use of prototypes		2/24/93		C.Gee	*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -27,30 +29,23 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <aesmint.h>
-
-EXTERN	BYTE	*sh_name();
-EXTERN	BYTE	*scasb();
-EXTERN	WORD	pgmld();
-EXTERN	WORD	isdrive();
-EXTERN	WORD	cart_init();
-EXTERN	WORD	ld_cartacc();
-EXTERN	PD	*get_pd();
+#include "machine.h"
+#include "dispvars.h"
+#include "mintbind.h"
 
 EXTERN	PD	*alr;
-EXTERN	BYTE	*runacc;
+EXTERN	WORD	gl_multi;
+EXTERN	WORD	(*runacc)(PD *, BYTE *);
 EXTERN	WORD	mn_maxitem;
 EXTERN	BYTE	*ad_shcmd;
 EXTERN	THEGLO	D;
 EXTERN	BYTE	*ad_envrn;
+EXTERN	WORD	sh_accflag;
 
+GLOBAL	WORD	used_acc;
 GLOBAL	BYTE	STACCFULL[] = "C:\\*.ACC";
 GLOBAL	BYTE	STACC[] = "*.ACC";
 GLOBAL	BYTE	ACCPATH[] = "ACCPATH=";
@@ -91,6 +86,10 @@ ps_rename( id, name, special )
 	BYTE	ext[4];
 	BYTE	ext2[4];
 
+
+	if (!gl_multi)
+		return;
+
 	lbintoasc( (LONG)id, ext );
 	strcpy( "000", ext2 );
 	i = strlen( ext );
@@ -112,8 +111,8 @@ ps_rename( id, name, special )
 	    return;
 	  }
 	  Fcntl( handle, &flags, PGETFLAGS );
-	  flags &= ~0xf0;		/* clear out existing protection mode */
-	  flags |=  0x20;		/* write in new prot mode: Super */
+	  flags &= ~0xf0L;		/* clear out existing protection mode */
+	  flags |=  0x20L;		/* write in new prot mode: Super */
 	  flags |= 0x00008000L;	/* set the F_OS_SPECIAL bit */
 	  Fcntl( handle, &flags, PSETFLAGS );
 	  dos_close( handle );
@@ -140,6 +139,8 @@ ps_rename( id, name, special )
 	REG PD		*p;
 	BYTE		*name;
 
+
+
 	strcpy( pfilespec, ad_shcmd );	/* very important */
 	name = sh_name( ad_shcmd );		
 
@@ -149,22 +150,36 @@ ps_rename( id, name, special )
 	  {			/* allocate PD memory for 	*/	
 	  			/* accessory Pexec 3		*/
 	    dos_close( handle );
-	    if ( show )
+	    if ( show ) {
+	      if (!gl_multi)
+		      sh_accflag = TRUE;		/* do not redraw whole screen when launching accs. */
 	      sh_draw( pfilespec );
+	      if (!gl_multi)
+		      sh_accflag = FALSE;	
+	    }
 
 	    if ( pgmld( ad_shcmd, &ldaddr, tail, envrn ) != -1 )	
 	    {
 /*	      p->p_state = PS_ALLRUN;*/	/* run until event wait		*/
-	      p->p_textaddr = ldaddr[2];/* real text segment		*/
-	      p->p_baseaddr = ldaddr;
-	      ldaddr[2] = runacc;
-	      if ( ( p->p_sysid = dos_pexec( 106, 0x0L, ldaddr, 0x0L ) ) >= 0 )
-	      {				/* converts X.??? number into name.id */
-		Psetpgrp( p->p_sysid, p->p_sysid );
-		ps_rename( p->p_sysid, name, 0 );
-		strcpy( pfilespec, p->p_where );
-		strcpy( tail, p->p_wtail );
-	        return( p );
+	      p->p_baseaddr = ( BYTE *)ldaddr;
+	      if (gl_multi) {
+	        p->p_textaddr = ( BYTE *)ldaddr[2];/* real text segment		*/
+	        ldaddr[2] = ( LONG )runacc;
+	        if ( ( p->p_sysid = dos_pexec( 106, 0x0L, ( BYTE *)ldaddr, 0x0L ) ) >= 0 )
+	        {				/* converts X.??? number into name.id */
+		  Psetpgrp( p->p_sysid, p->p_sysid );
+		  ps_rename( p->p_sysid, name, 0 );
+		  strcpy( pfilespec, p->p_where );
+		  strcpy( tail, p->p_wtail );
+	          return( p );
+	        } 
+	      } else {
+  		  pstart(p, runacc, (BYTE *) ldaddr);
+		  ps_rename( p->p_sysid, name, 0 );
+		  strcpy( pfilespec, p->p_where );
+		  strcpy( tail, p->p_wtail );
+		  used_acc++;
+	          return( p );
 	      }
 	    }
 	  }
@@ -172,6 +187,7 @@ ps_rename( id, name, special )
 	  unlink_pd( &alr, p );
 	  free_pd( p );
 	}
+
 
 	return( (PD*)0 );
 }
@@ -190,16 +206,19 @@ ps_rename( id, name, special )
 
 
 	VOID
-ldaccs()
+ldaccs( VOID )
 {
 	WORD		ret,i;
 	WORD		defdrv;
 	BYTE		name[60];
 	BYTE		rspath[128];
+	BYTE		blank[2];
 
 	LSTCPY( rspath, STACCFULL );
+	blank[0] = ' ';
+	blank[1] = 0;
 
-	dos_dta( name );	/* set the DMA address		*/
+	dos_dta( ( LONG )name );	/* set the DMA address		*/
 				/* get the boot device		*/
 	defdrv = *((WORD*)0x446L );
 #if 0	
@@ -226,7 +245,7 @@ ldaccs()
 	rspath[0] = defdrv + 'A';
 	dos_setdir( rspath, 0 );
 	strcpy( rspath, ad_shcmd );  
-	ret = dos_sfirst( rspath, 0 );
+	ret = dos_sfirst( ( LONG )rspath, 0 );
 	Debug1( "ACC first try to load from " );
 	Debug1( rspath );
 	Debug1( "\r\n" );
@@ -236,7 +255,7 @@ ldaccs()
 	{
 	  LSTCPY( rspath, STACC );
 
-	  if ( (ret = sh_find( rspath, NULLPTR, ACCPATH, TRUE ) ) )
+	  if ( (ret = sh_find( ( LONG )rspath, ( WORD(*)())NULLPTR, ACCPATH, TRUE ) ) )
 	  {
 /*	    dos_setdir( rspath, 0 );	*/
 	    Debug1( "ACC is loading from -> " ); 
@@ -248,18 +267,22 @@ ldaccs()
 	if ( ret )
 	{
 	  dos_setdir( rspath, 0 );
-	  ret = dos_sfirst( rspath, 0 );
+	  ret = dos_sfirst( ( LONG )rspath, 0 );
 	  i = 0;
 
 	  while( ( ret ) && ( i < ( mn_maxitem - 4 ) ) )
   	  {
-	    if ( sndcli( &name[30], "", ad_envrn, TRUE ) )
+	    PD *p;
+	    waitforaes();
+	    p = sndcli( &name[30], "", (BYTE *)ad_envrn, TRUE );
+	    releaes();
+	    if ( p )
 	      i++;		/* increment number of accessory count	*/
 	    else
 	      break;
 
 	    if ( !( ret = dos_snext() ) )
-	      sh_draw( " " );
+	      sh_draw( blank );
 	  }
 	}
 
@@ -270,7 +293,7 @@ ldaccs()
 /*	Free the accessories	*/
 
 	VOID
-free_accs()
+free_accs( VOID )
 {
 	PD	*p;
 	LONG	*ptr;
@@ -279,13 +302,74 @@ free_accs()
 
 	while( p )
 	{
-	  if ( ptr = p->p_baseaddr )
+	  if ( p->p_type & AESACC )
+		free_pd(p);
+	  if ( ptr = ( LONG *)p->p_baseaddr )
 	  {				
 	    if ( ptr[11] )		/* free envr string	*/
 	      dos_free( ptr[11] );
-	    dos_free( p->p_baseaddr );	/* free progra, space	*/	
+	    dos_free( ( LONG )p->p_baseaddr );	/* free progra, space	*/	
 	  }
-
 	  p = p->p_thread;
 	}
 }
+
+
+/*	Give everyone a chance to run, at least once	*/
+
+	VOID
+all_run()
+{
+	WORD		i;
+	PD		*p;
+
+	p = rlr; 
+	i = used_acc;
+	while (p) {
+		i++;
+		p = p->p_link;
+	}
+	for(; i ; i-- )
+	  yieldcpu();
+						/* then get in the wait	*/
+						/*   line		*/
+	wm_update(TRUE);
+	wm_update(FALSE);	
+}
+
+	VOID
+accwait()
+{
+	PD	*p;
+	WORD	flag;
+
+	Debug1("Enter accwait\r\n");
+	do {
+		flag = FALSE;
+		for (p = plr; p; p = p->p_thread) {
+			if ((p->p_type & AESACC) && (p != currpd)) {
+				if (p->p_qindex > 0) {
+					Debug1(p->p_name);
+					Debug1(": has message\r\n");
+					flag = TRUE;
+					ev_timer(20); /* kick AES */
+					break;
+				}				
+			}
+		}
+	} while (flag);
+	Debug1("Exit accwait\r\n");
+
+}
+
+#if 0
+WORD	scanq(p)
+PD	*p;
+{
+	if (p->p_qindex > 0)
+		return TRUE;
+	else
+		return FALSE;
+
+}
+#endif

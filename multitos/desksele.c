@@ -1,24 +1,22 @@
 /*	DESKSELE.C		10/9/89			Derek Mui	*/
 /*	Change all the iconblk to ciconblk	7/11/92	D.Mui		*/
-
+/*	Support for iconified windows added	6/01/93 h.M.Krober	*.
 /************************************************************************/
 /*	New Desktop for Atari ST/TT Computer				*/
 /*	Atari Corp							*/
 /*	Copyright 1989,1990 	All Rights Reserved			*/
 /************************************************************************/
 
-#include <compiler.h>
-#include <deskobde.h>
-#include <deskdefi.h>
-#include <deskwin.h>
-#include <gemdefs.h>
-#include <deskusa.h>
-#include <osbind.h>
-#include <extern.h>
-
-EXTERN	WINDOW	*w_gfirst();
-EXTERN	WINDOW	*w_gnext();
-EXTERN	BYTE	*put_name();
+#include "portab.h"
+#include "machine.h"
+#include "obdefs.h"
+#include "deskdefi.h"
+#include "deskwin.h"
+#include "deskusa.h"
+#include "osbind.h"
+#include "extern.h"
+#include "pdesk.h"
+#include "pmisc.h"
 
 WORD	x_status;		/* for x_select			*/
 WORD	x_index;		/* For x_next and x_first	*/
@@ -46,8 +44,12 @@ x_deselect( )
 
 	if ( x_type == WINICON )
 	{
-	  dir = x_win->w_memory;
-	  dir[x_cur].d_state = NORMAL;
+	  if (x_win->w_iconified) /* get the right dir */
+		x_win->w_icndir.d_state = NORMAL;
+	  else {
+		  dir = (DIR *) x_win->w_memory;
+		  dir[x_cur].d_state = NORMAL;
+	  }
 	}
 	else
 	  background[x_cur].ob_state = NORMAL;
@@ -85,15 +87,15 @@ m_objfind( obj, mx, my, mode )
 	     y1 = obj[i].ob_y + offy;	     
 
 	     iblk = (CICONBLK*)(obj[i].ob_spec);
-	     rc_copy( &iblk->monoblk.ib_xicon, &pt );
-	     pt.x += x1;
-	     pt.y += y1;
+	     rc_copy( &iblk->monoblk.ib_xicon, (WORD *)&pt );
+	     pt.g_x += x1;
+	     pt.g_y += y1;
  
 	     if ( !inside( mx, my, &pt ) )
 	     {
-	        rc_copy( &iblk->monoblk.ib_xtext, &pt );
-	        pt.x += x1;
-	        pt.y += y1;
+	        rc_copy( &iblk->monoblk.ib_xtext, (WORD *)&pt );
+	        pt.g_x += x1;
+	        pt.g_y += y1;
 	        if ( inside( mx, my, &pt ) )
 		  status = i;
 	     }
@@ -102,9 +104,9 @@ m_objfind( obj, mx, my, mode )
 	   }
 	   else					/* text mode	*/
 	   {
-	     rc_copy( &obj[i].ob_x, &pt );
-	     pt.x += offx;
-	     pt.y += offy;
+	     rc_copy( &obj[i].ob_x, (WORD *)&pt );
+	     pt.g_x += offx;
+	     pt.g_y += offy;
 	     if ( inside( mx, my, &pt ) )
 	       status = i;	
 	   }
@@ -116,7 +118,7 @@ m_objfind( obj, mx, my, mode )
 
 	if ( status == -1 )	/* if fails then try the root	*/
 	{
-	  if ( inside( mx, my, &obj[0].ob_x ) )
+	  if ( inside( mx, my, (GRECT *)&obj[0].ob_x ) )
 	    status = 0;	
 	}
 
@@ -140,8 +142,11 @@ o_select( )
 	
 	while( win )
 	{
-	  obj = win->w_obj;
-	  j = win->w_obj->ob_tail;
+	  if (win->w_iconified)	/* get the right object */
+		obj = win->w_icnobj;
+	  else
+		obj = win->w_obj;
+	  j = obj->ob_tail;
 
 	  for ( i = 1; i <= j; i++ )
 	  {
@@ -175,6 +180,7 @@ x_select( )
 	REG DIR		*dir;
 	REG WORD	i;
 	WORD		j;
+	WORD		items;
 
 	x_win = (WINDOW*)0;
 	x_type = DESKICON;
@@ -183,8 +189,14 @@ x_select( )
 
 	while( win )
 	{
-	  dir = win->w_memory;
-	  for ( i = 0; i < win->w_items; i++ )
+	  if (win->w_iconified) { /* get the right dir */
+		dir = &win->w_icndir;
+		items = 1;	 /* just one */
+	  } else {
+		  dir = (DIR *)win->w_memory;
+		  items = win->w_items;
+	  }
+	  for ( i = 0; i < items; i++ )
 	  {
 	    if ( dir[i].d_state & SELECTED )
 	    {
@@ -214,14 +226,22 @@ x_next( name, type )
 
 	if ( x_type == WINICON )
 	{
-	  dir = x_win->w_memory;
-	  limit = x_win->w_items;
-
+	  if (x_win->w_iconified) { /* get the right dir */
+		dir = &x_win->w_icndir;
+		limit = 1;	    /* just one */
+	  } else {
+		  dir = (DIR *) x_win->w_memory;
+		  limit = x_win->w_items;
+	  }
 	  for ( i = x_index; i < limit; i++ )
 	  {
 	    if ( dir[i].d_state & SELECTED )
 	    {
-	      str = put_name( x_win, &dir[i].d_name[0] );
+	      if (x_win->w_iconified) {
+		      str = put_name( x_win, NULL ); /* get rid of '*.*' */
+	      } else {
+		      str = put_name( x_win, &dir[i].d_name[0] );
+	      }
 	      if ( dir[i].d_att & SUBDIR )
 	      {
 	        strcat( wilds, str );	
@@ -268,9 +288,13 @@ x_first( name, type )
 
 	while( win )			/* inside a window?	*/
 	{
-	  dir = win->w_memory;
-	  j = win->w_items;
-
+	  if (win->w_iconified) {	/* get right dir */
+		dir = &win->w_icndir;
+		j = 1;			/* just one */
+	  } else {
+		  dir = (DIR *) win->w_memory;
+		  j = win->w_items;
+	  }
 	  for ( i = 0; i < j; i++ )
 	  {
 	    if ( dir[i].d_state & SELECTED )
@@ -301,12 +325,17 @@ i_find( mx, my, winout, item, type )
 	REG WINDOW	*win;
 	REG WORD	which;
 	REG WORD	handle;		/* ++ERS 1/11/93 */
+	WORD		icon, dummy;
  
 	win = w_gfirst();
 
 	while( win )		
 	{				/* inside a window boundary	*/
-	  if ( inside( mx, my, &win->w_sizes ) )
+#if 0
+	  if ( !(win->w_iconified) && inside( mx, my, &win->w_sizes ) )
+#else	  /* now working inside iconified windows, too: */
+	  if (inside( mx, my, &win->w_sizes))
+#endif
 	  {				
 	    *winout = win;
 	    *type = WINICON;
@@ -314,8 +343,14 @@ i_find( mx, my, winout, item, type )
 	    				/* inside the work area		*/
 	    if ( inside( mx, my, &win->w_work ) )
 	    {
-	      if ( ( which = m_objfind( win->w_obj, mx, my, TRUE ) ) != -1 )
-	        *item = which;
+		OBJECT	*obj;
+
+		if (win->w_iconified)	/* get right object */ 
+			obj = win->w_icnobj;
+		else
+			obj = win->w_obj; 
+	      if ( ( which = m_objfind(obj, mx, my, TRUE ) ) != -1 )
+	     		*item = which;
 	    }
 
 #if 1
@@ -384,7 +419,7 @@ d_sdesk( name, type )
 	BYTE	**name;
 	WORD	*type;
 {
-	WORD		temp,i;
+	WORD		temp;
 	REG IDTYPE	*itype;	
 	
 	while( i_next( x_index, background, &x_index ) )
@@ -395,7 +430,7 @@ d_sdesk( name, type )
 	  if ( temp == DISK )
 	  {
 	    strcpy( wildext, path1 );
-      	    path1[0] = itype->i_cicon.monoblk.ib_char[1];
+      	    path1[0] = (BYTE)itype->i_cicon.monoblk.ib_char;
 	    *name = path1;
 	    *type = temp;
 	    goto xd_1;

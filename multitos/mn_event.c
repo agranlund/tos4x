@@ -49,86 +49,64 @@
  * 07/01/92  cjg   - The scroll flag now lets one start scrolling from
  *		     an object other than the first child of the parent.
  * 09/22/92  cjg   - pop_blit() - use ob_gclip()
+ *
+ * 02/11/93  cjg   - Converted to Lattice C 5.51
+ * 02/19/93  cjg   - Force the use of Prototype Files
+ * 05/14/93  cjg   - modified EvntSubMenu() to add in Drop Down List handling.
+ *		   - modified pop_blit() to add in drop down list handling.
+ *		   - modified item_handler() to add in drop down list handling.
+ * 06/10/93  cjg   - Modified ArrowScroll() to scroll even when the parent
+ *		     of the menu is not at the root.
+ * 		   - Installed MU_KEYBD event for the event_multi().
+ *		     Handles UP, DOWN, SHIFT-UP and SHIFT-DOWN for the
+ *		     scrolling menus and drop-down menus. Scrolling menus
+ *		     only do UP and DOWN tho...
+ * 07/16/93  cjg   - Adjusted width of a DropDown List to be 
+ *		     4 character widths wider than normal for Pop_Blit().
+ * 08/05/93  cjg   - Fixed Pop_Blit() - added 2L to the size of the malloc.
+ *		     and 2L to blit as an offset.
  */
+
 
 /* INCLUDE FILES
  * ================================================================
  */
-#include <portab.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <gemlib.h>
-#include <osbind.h>
+#include "pgem.h"
+#include "pmisc.h"
 
-#include "mn_tools.h"
+#include "machine.h"
+#include "pdstruct.h"
+#include "dispvars.h"
+#include "objaddr.h"
+#include "osbind.h"
 
+#define	 K_UP	  0x4800
+#define  K_DOWN   0x5000
 
 /* EXTERNS
  * ================================================================
  */
-
 EXTERN	OBJECT	*mn_addr;
-EXTERN	BYTE	*dos_xalloc();
-
-/* MN_MENU.C */
-EXTERN VOID	MenuScrollAdjust();
 EXTERN WORD	MAX_MENU_HEIGHT;
-
-/* MN_SUBMN.C*/
-EXTERN BOOLEAN   CheckForSubMenu();
-EXTERN MENU_PTR  DoSubMenu();
-EXTERN VOID	 HideSubMenu();
-
-EXTERN LONG SUBMENU_DELAY;	/* Menu Display Delay       */
-EXTERN LONG SUBDRAG_DELAY;	/* Drag mouse to Menu Delay */
-EXTERN LONG SCROLL_DELAY;	/* scrolling delay */
-EXTERN LONG ARROW_DELAY;	/* start scrolling delay */
-
-
-/* MN_MBAR.C*/
-/*EXTERN BOOLEAN	Menu_Set();*/
-
+EXTERN LONG 	SUBMENU_DELAY;	/* Menu Display Delay       */
+EXTERN LONG 	SUBDRAG_DELAY;	/* Drag mouse to Menu Delay */
+EXTERN LONG 	SCROLL_DELAY;	/* scrolling delay */
+EXTERN LONG 	ARROW_DELAY;	/* start scrolling delay */
 EXTERN BOOLEAN  MenuBar_Mode;
 EXTERN GRECT    ActiveRect;
 EXTERN GRECT    TitleRect;
 EXTERN OBJECT   *gl_mtree;
 EXTERN WORD	buparm;
-
-/* OPTIMIZE.S */
-EXTERN WORD 	strcmp();
-EXTERN BOOLEAN  rc_intersect();
-EXTERN BOOLEAN	inside();
-
-
-/* GEMOBLIB.C */
-EXTERN VOID	ob_actxywh();
-EXTERN VOID	ob_find();
-
-
-/* MN_TOOLS.C */
-EXTERN VOID	ObjcDraw();
-EXTERN VOID	rc_2xy();
-
-
-EXTERN VOID	ev_timer();
-
 EXTERN WORD	gl_hchar;
 EXTERN GRECT	gl_rfull;
 EXTERN GRECT	gl_rscreen;
 EXTERN GRECT	gl_rzero;
-EXTERN VOID	gsx_sclip();
 EXTERN WORD	gl_nplanes;
-EXTERN VOID	gsx_mon();
-EXTERN VOID	gsx_moff();
+EXTERN WORD	gl_wchar;	/* cjg 05/14/93	 */
+EXTERN WORD	gl_button;
 
-EXTERN VOID	ob_gclip();		/* cjg 09/22/92 */
+EXTERN WORD	DListFlag;	/* cjg 05/14/93  */
 
-/* PROTOTYPES
- * ================================================================
- */
 
 /* GLOBALS
  * ================================================================
@@ -158,6 +136,9 @@ BOOLEAN      SamePlaceFlag;  	   /* Used for above - TRUE - mouse has
 BOOLEAN	     UpDownFlag;	   /* Used to determine if the mouse moved
 				    * straight up or down during a drag.
 			            */
+WORD	     slide_obj;		   /* Slider object that we clicked on for
+				    * the Drop Down Lists  - cjg 05/14/93
+				    */
 
 
 /*	Customized of do_chg 	*/
@@ -185,13 +166,13 @@ xdo_chg( tree, iitem, chgvalue, dochg, dodraw, usetrap )
 	  curr_state &= ~chgvalue;
 
 	if ( usetrap )
-	    objc_change( tree, iitem, 0, gl_rscreen.g_x,
+	    objc_change( ( LONG )tree, iitem, 0, gl_rscreen.g_x,
 			 gl_rscreen.g_y, gl_rscreen.g_w,
 			 gl_rscreen.g_h, curr_state, dodraw );
 	else
 	{
 	  gsx_sclip( &gl_rscreen );
-	  ob_change( tree, iitem, curr_state, dodraw );
+	  ob_change( ( LONG )tree, iitem, curr_state, dodraw );
 	}
 
 	return( TRUE );
@@ -239,11 +220,11 @@ EvntSubMenu( id, MenuPtr )
 WORD		id;		   /* Process id	     */
 REG MENU_PTR	MenuPtr;	   /* ptr to the menu node   */
 {
-      REG OBJECT   *tree;
+      OBJECT   	   *tree;
       WORD         cur_obj;	   /* object mouse is over   */
       WORD     	   old_obj;	   /* old object             */
 
-      REG MENU_PTR SubMenuPtr;	   /* Pointer to SubMenu     */
+      MENU_PTR     SubMenuPtr;	   /* Pointer to SubMenu     */
       GRECT        SubRect;	   /* GRECT of active Submenu*/
 
       MENU_PTR     OldMenuPtr;	   /* Ptr to previous submenu*/
@@ -273,7 +254,15 @@ REG MENU_PTR	MenuPtr;	   /* ptr to the menu node   */
       WORD         title_state;
       WORD	   buff[6]; 	
       LONG	   tmparm,lbuparm;
-		
+
+
+      WORD	   ScrollFlag;	   /* Flag to see if the menu can scroll
+				    * Used by the Keyboard event
+				    */
+      MENU_PTR	   ScrollMenuPtr;  /* MenuPtr to the Menu scrolling for
+				    * Keyboard Scrolling...	
+				    */
+
 
       /* INITIALIZE LOCAL VARIABLES */
       result        = -1L;		   /* Init return obj     */
@@ -289,6 +278,7 @@ REG MENU_PTR	MenuPtr;	   /* ptr to the menu node   */
       CurRect  = MOBRECT( MenuPtr );		/* Get GRECT of Menu   */
       DragRect = CurRect;
       ClearDelays( &MenuDelayFlag, &MenuDragFlag, &mn_mask );
+
 
       /* Get the current object the mouse is over */
       gr_mkstate( &mk.x, &mk.y, &mk.buttons, &mk.kstate );
@@ -311,8 +301,9 @@ REG MENU_PTR	MenuPtr;	   /* ptr to the menu node   */
 	     CurKeyState = 0;
 
 	     tmparm = HW(hicount) + LW(locount);	
-	     lbuparm = HW(1)|LW((1 << 8) | buparm),	
-             event = ev_multi(	mn_mask, &m1, &m2,
+	     lbuparm = HW(1)|LW((1 << 8) | buparm);
+	
+             event = ev_multi(	mn_mask | MU_KEYBD, &m1, &m2,
                                	tmparm,lbuparm,
 				0x0L,&buff[0] );
 
@@ -331,6 +322,199 @@ REG MENU_PTR	MenuPtr;	   /* ptr to the menu node   */
 	       */
 	      old_obj = cur_obj;
               cur_obj = GetMouseState( &mk, MenuPtr );
+
+
+
+	       /* Keyboard Event
+	        * =====================================================
+		*/
+	       if( !done && ( event & MU_KEYBD ) ) {
+
+		    /* ----------------------------------------------------------------
+		     * Check if we're a drop down list menu. If so, check the sliders
+		     * and process them if necessary.  Skip if we're already at the
+		     * very top or the very bottom. 
+		     * In case we are, kill the events and loop back to the evnt multi.
+		     * Otherwise, continue processing for more events below..ie: button
+		     * ----------------------------------------------------------------
+		     */
+		    if( DListFlag && ( ( ( scancode & 0xFF00 ) == K_UP ) ||
+			( ( scancode & 0xFF00 ) == K_DOWN ) ) ) {
+
+			  if( ( ( ( scancode & 0xFF00 ) == K_UP ) &&
+				( MFIRST_CHILD( MenuPtr ) != MTOP_OBJ( MenuPtr ) ) ) ||
+			    ( ( ( scancode & 0xFF00 ) == K_DOWN ) && ( MB_OBJ( MenuPtr ) !=
+				  MLAST_CHILD( MenuPtr ) ) ) ) {
+
+			    /* ----------------------------------------------
+			     * Process the UP or DOWN Keys...SHIFT ALSO...
+			     * If the mouse is over a menu item, clear it...
+			     * ----------------------------------------------
+			     */
+			    if( old_obj != NIL )
+       			       mu_set( MTREE( MenuPtr ), old_obj, -1, FALSE, FALSE );
+			    old_obj = cur_obj = NIL;
+
+			    SliderButtons( scancode );
+
+
+			    /* ----------------------------------------------
+			     * Upon return from the slider code, we should 
+			     * check where them mouse is. If it is over a
+			     * menu item, we should select it and set the
+			     * MU rect event. Continue processing events.
+			     * ----------------------------------------------
+			     */
+			    gr_mkstate( &mk.x, &mk.y, &mk.buttons, &mk.kstate );
+      			    cur_obj = GetMouseState( &mk, MenuPtr );
+
+		            ItemHandler( id, MenuPtr, cur_obj, old_obj, SubMenuPtr,
+	           		         &MenuDelayFlag, &MenuDragFlag, &mn_mask,
+		   		         &MenuObject, &m1, &m2, &mk );
+		        }
+
+		    } /* end of 'if' DListFlag */
+		    else {
+
+			/* --------------------------------------------------------------
+		         * Check if the current menu can be scrolled. This is NOT a drop
+			 * down list menu. If the menu can be scrolled, Let's scroll it.
+			 * If the menu cannot be scrolled, check if the submenu can be 
+			 * scrolled. If so, scroll the submenu if its displayed.
+			 * --------------------------------------------------------------
+			 */
+			ScrollMenuPtr = NULL;
+
+			if( MSCROLL( MenuPtr ) > 0 )	/* Can we scroll the menu that we are in? */
+                           ScrollMenuPtr = MenuPtr;	/* If so, set the pointer to scroll it... */
+
+
+			/* -------------------------------------------------------------
+			 * If we can't scroll the menu that we're in, is there a submenu
+			 * attached that is visible that we can scroll? AND the mouse is
+			 * still over the original cur_obj with the submenu attachment.
+			 * -------------------------------------------------------------
+			 */
+			if( !ScrollMenuPtr && SubMenuPtr && ( MSCROLL( SubMenuPtr ) > 0 ) 
+			    && ( MenuObject == cur_obj )) 
+			    ScrollMenuPtr = SubMenuPtr;
+
+
+			/* If we can scroll a menu, check for an UP, Down, SHIFT-Up or SHIFT-Down Keypress */
+			if( ScrollMenuPtr && ( ( ( scancode & 0xFF00 ) == K_UP )
+			    || ( ( scancode & 0xFF00 ) == K_DOWN ) ) )  {
+
+				ScrollFlag = FALSE;
+
+
+				/* Check if we're an UP Button and if its OK to scroll upwards. */
+				if( (( scancode & 0xFF00 ) == K_UP ) &&
+				    ArrowCheck( ScrollMenuPtr, MTREE( ScrollMenuPtr ),
+				    MTOP_OBJ( ScrollMenuPtr ) ) )  {
+
+				   ScrollFlag = MTOP_OBJ( ScrollMenuPtr );
+				}
+
+
+				/* Check if we're a Down Button and if its OK to scroll Downwards. */
+				if( (( scancode & 0xFF00 ) == K_DOWN ) &&
+				    ArrowCheck( ScrollMenuPtr, MTREE( ScrollMenuPtr ),
+				    MB_OBJ( ScrollMenuPtr ) ) )  {
+
+				   ScrollFlag = MB_OBJ( ScrollMenuPtr );
+				}
+
+				if( ScrollFlag ) {
+
+
+				    /* ---------------------------------------------------------
+				     * If we are scrolling a menu, and a submenu is displayed,
+				     * shut down the submenu.  In addition, clear the menu item
+				     * that the mouse is on top of before the scroll.
+				     * ---------------------------------------------------------
+				     */
+			            if( ( MenuPtr == ScrollMenuPtr ) && ( old_obj != NIL )) {
+
+					/* If there is a submenu displayed, close it up */
+				        ClearDelays( &MenuDelayFlag, &MenuDragFlag, &mn_mask );
+
+					/* Need to reset the menu items and m1 variables.*/
+				   	if( SubMenuPtr ) {
+	                   		   HideSubMenu( SubMenuPtr );
+					   old_obj        = MenuObject;   /* So that we can clear */
+					   MenuObject     = NIL;	  /* them menu item with  */
+              		   		   SubMenuPtr     = NULL;	  /* the submenu attached */
+			      		   MenuDelayFlag  = FALSE;
+			      		   MenuDragFlag   = FALSE;
+		           		}
+
+					/* Clear the old object, in the menu that will be scrolled*/
+       			                mu_set( MTREE( MenuPtr ), old_obj, -1, FALSE, FALSE );
+			                old_obj = cur_obj = NIL;
+				    }
+
+
+      	                	    ArrowScroll( ScrollMenuPtr, ScrollFlag );
+
+
+				    /* -------------------------------------------------------
+				     * Always check to see, after the scroll, what menu item,
+				     * if any, that we are on top of...
+				     * -------------------------------------------------------
+				     */
+				    gr_mkstate( &mk.x, &mk.y, &mk.buttons, &mk.kstate );
+      				    cur_obj = GetMouseState( &mk, MenuPtr );
+
+
+				    /* ------------------------------------------------------
+				     * If the menu that the mouse is over cannot be scrolled,
+				     * BUT, a submenu is displayed, shut down the submenu.
+				     * In addition, clear the delays.
+				     * ------------------------------------------------------
+				     */
+				    if( SubMenuPtr && ( MenuObject != cur_obj ) ) {
+
+				        ClearDelays( &MenuDelayFlag, &MenuDragFlag, &mn_mask );
+
+					/* Need to reset the menu items and m1 variables.*/
+				   	if( SubMenuPtr ) {
+	                   		   HideSubMenu( SubMenuPtr );
+					   MenuObject     = NIL;
+              		   		   SubMenuPtr     = NULL;
+			      		   MenuDelayFlag  = FALSE;
+			      		   MenuDragFlag   = FALSE;
+		           		}
+				    }
+
+				    /* ------------------------------------------------------
+				     * If the object that we were once over is not the same,
+				     * clear the old object. Set the new object if possible.
+				     * ------------------------------------------------------
+				     */
+			            mu_set( MTREE( MenuPtr ), old_obj, cur_obj, FALSE, FALSE );
+		        	    ItemHandler( id, MenuPtr, cur_obj, old_obj, SubMenuPtr,
+	           		      		 &MenuDelayFlag, &MenuDragFlag, &mn_mask,
+		   		     		 &MenuObject, &m1, &m2, &mk );
+
+
+				    /* -----------------------------------------------------
+				     * If the mouse is no longer over the menu itself, jump
+				     * to do more in the hopes that we might be on top of
+				     * the menubar.
+				     * -----------------------------------------------------
+				     */
+				    if( cur_obj == NIL )
+				    {
+			   		/* Clear the event flag - no other events */
+			   		event = 0;
+			   		goto do_more;
+				    }
+
+				}
+		        }
+		    }
+	       }		    /* End of event & MU_KEYBD */
+
 
 
 	       /* Mouse M1 Rectangle Event
@@ -586,7 +770,7 @@ do_more:
 		    	     */
 		    	    if( inside( mk.x, mk.y, &ActiveRect ) )
                    	    {
-				title = ob_find( gl_mtree, THEACTIVE, 1, mk.x, mk.y );
+				title = ob_find( ( LONG )gl_mtree, THEACTIVE, 1, mk.x, mk.y );
 				if( title != NIL )
 				{
 				   /* Check if we are in the same menu title OR
@@ -600,11 +784,11 @@ do_more:
 
 				       /* Set the M1 RECT to LOOK IN at our current rectangle */
           			       m1.m_out = FALSE;	
-				       ob_actxywh( MTREE( MenuPtr ), MPARENT( MenuPtr ), ( GRECT *)&m1.m_x );
+				       ob_actxywh( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ), ( GRECT *)&m1.m_x );
 
 				       /* Set M2 to Look OUT of the title */
           			       m2.m_out = TRUE;	
-				       ob_actxywh( gl_mtree, title, ( GRECT *)&m2.m_x );
+				       ob_actxywh( ( LONG )gl_mtree, title, ( GRECT *)&m2.m_x );
 								       
 				       continue;
 			     	       /*goto skip;*/   
@@ -696,10 +880,9 @@ do_button:
 		    }
 
 
-		     /* Check if clicking on an ARROW */
-                     if( ArrowCheck( MenuPtr, MTREE( MenuPtr ), cur_obj ) )
+		     /* Check if clicking on an ARROW and NOT a Drop Down List Menu */
+                     if( !DListFlag && ArrowCheck( MenuPtr, MTREE( MenuPtr ), cur_obj ) )
                      {
-
 			/* We are clicking on an ARROW - SCROLL IT! */
       	                ArrowScroll( MenuPtr, cur_obj );
 
@@ -724,6 +907,29 @@ do_button:
              	     }
 	             else
 	             {
+			 /* Check if we're a drop down list, if so, check
+			  * the sliders and process them if necessary.
+			  * cjg 05/14/93
+			  */
+			 if( DListFlag )
+			 {
+			    if( ( slide_obj = SliderCheck( mk.x, mk.y ) ) != -1 )
+			    {
+				SliderButtons( slide_obj );
+
+			        gr_mkstate( &mk.x, &mk.y, &mk.buttons, &mk.kstate );
+      				cur_obj = GetMouseState( &mk, MenuPtr );
+
+	                        old_obj = NIL;
+		                ItemHandler( id, MenuPtr, cur_obj, old_obj, SubMenuPtr,
+	           		             &MenuDelayFlag, &MenuDragFlag, &mn_mask,
+		   		             &MenuObject, &m1, &m2, &mk );
+			        event = 0;
+			        continue;
+			    } /* end of 'if' */
+			 }
+
+
 			 /* Just a Mouse CLick! */
 
 			 /* Need to clear the submenu, if its displayed. */
@@ -743,7 +949,7 @@ do_button:
 
 	                 /* If clicked outside, its NIL, and should return as such. */
 	                 result    = (( cur_obj == NIL ) ? ( -1L ) : ( NULL ) );
-                     }  
+                     }
 	  	}	/* End of MU_BUTTON */
 
 
@@ -867,7 +1073,6 @@ da_bar:
             result = -1L;
         
       }
-
       return( result );   
 }
 
@@ -960,9 +1165,12 @@ MRETS		*mk;
 
 	      /* Check for a Submenu on the Current object.
                * Set the SubMenuDisplayDelay flag if the check is valid.
+	       *
+	       * Check if we're a Drop Down List, if NOT, check for
+	       * Submenus. Otherwise, Skip it... cjg 05/14/93
                */
 
-	      if( !(*MenuDelayFlag) && CheckForSubMenu( id, MTREE( MenuPtr), cur_obj, SubMenuPtr ) )
+	      if( !DListFlag && !(*MenuDelayFlag) && CheckForSubMenu( id, MTREE( MenuPtr), cur_obj, SubMenuPtr ) )
 	      {
 	         *mn_mask = MU_BUTTON | MU_M1 | MU_TIMER;
 	         locount = (WORD)(SUBMENU_DELAY & 0x0000ffffL );
@@ -974,14 +1182,14 @@ MRETS		*mk;
 
 	  }
           m1->m_out = TRUE;	/* Look for leaving this menu item */
-          ob_actxywh( MTREE( MenuPtr ), cur_obj, ( GRECT *)&m1->m_x );
+          ob_actxywh( ( LONG )MTREE( MenuPtr ), cur_obj, ( GRECT *)&m1->m_x );
 
        }
        else	/* We are OUTSIDE the Menu! */
        {
 	  /* Set the M1 RECT to LOOK IN at our current rectangle */
           m1->m_out = FALSE;	
-          ob_actxywh( MTREE( MenuPtr ), MPARENT( MenuPtr ), ( GRECT *)&m1->m_x );
+          ob_actxywh( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ), ( GRECT *)&m1->m_x );
 	  
 	  /* If the current menu ISN'T the ROOT MENU, then set M2
 	   * into pixel search mode. Of course, set it to this mode
@@ -1009,8 +1217,7 @@ MRETS		*mk;
  		 * Set M2 to look into the Active!
 		 */
 	       m2->m_out = FALSE;
-/*    	       ob_actxywh( MTREE( MenuPtr ), THEACTIVE, ( GRECT *)&m2->m_x );	*/
-    	       ob_actxywh( gl_mtree, THEACTIVE, ( GRECT *)&m2->m_x );	
+    	       ob_actxywh( ( LONG )gl_mtree, THEACTIVE, ( GRECT *)&m2->m_x );	
              }
 	     *mn_mask  = MU_BUTTON | MU_M1 | MU_M2;
 	  }
@@ -1066,16 +1273,14 @@ WORD		flag;		/* Blit To/From buffer and scrn*/
 	
    ActiveTree( MTREE( MenuPtr ) );
 
-#if 0
-   clip = MOBRECT( MenuPtr );	/* Get the clipping rectangle  */
-   clip.g_x -= 1;		/* Adjust for boundaries       */
-   clip.g_y -= 1;
-   clip.g_w += 4;
-   clip.g_h += 4;
-#endif
-
-   ob_gclip( MTREE( MenuPtr ), MPARENT( MenuPtr ), &dummy,&dummy,
+   ob_gclip( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ), &dummy,&dummy,
 	     &clip.g_x,&clip.g_y,&clip.g_w,&clip.g_h );
+
+   /* cjg 05/14/93 - Adjust width of clip to take into account
+    * the sliders if we're a drop down list.
+    */
+   if( DListFlag )
+      clip.g_w += ( gl_wchar * 4 );
 
    rc_intersect( &gl_rfull, &clip );	/* clip to the work area*/
    gsx_sclip( &clip );			/* set the clip		*/
@@ -1085,7 +1290,7 @@ WORD		flag;		/* Blit To/From buffer and scrn*/
        size = (LONG)(( LONG ) ((LONG)( ((LONG)clip.g_w + 15L )/16L )*2L)*
               (LONG)clip.g_h * (LONG)gl_nplanes );
                
-       MBUFFER( MenuPtr ) = dos_xalloc( size, 3 );
+       MBUFFER( MenuPtr ) = ( LONG *)dos_xalloc( size + 2L, 3 );
    }
    if( !MBUFFER( MenuPtr ) )	 /* No memory - FAILURE        */
    {
@@ -1094,7 +1299,7 @@ WORD		flag;		/* Blit To/From buffer and scrn*/
    }
 
    /* Setup the Destination MFDB */
-   ObjMFDB.fd_addr    = (long*)MBUFFER( MenuPtr ) + 1L;
+   ObjMFDB.fd_addr    = (LONG)MBUFFER( MenuPtr ) + 2L;
    ObjMFDB.fd_w       = clip.g_w;
    ObjMFDB.fd_h       = clip.g_h;
    ObjMFDB.fd_wdwidth = ( clip.g_w + 15 ) / 16;       
@@ -1110,7 +1315,7 @@ WORD		flag;		/* Blit To/From buffer and scrn*/
        pxy[4] = pxy[5] = 0;		/* set destination   */
        pxy[6] = clip.g_w - 1;
        pxy[7] = clip.g_h - 1;
-       vro_cpyf( 3, pxy, ( FDB *)&location, &ObjMFDB );
+       vro_cpyfm( 3, pxy, ( WORD *)&location, ( WORD *)&ObjMFDB );
    }
    else
    {					/* BUFFER to SCREEN! */
@@ -1118,10 +1323,10 @@ WORD		flag;		/* Blit To/From buffer and scrn*/
        pxy[2] = clip.g_w - 1;
        pxy[3] = clip.g_h - 1;
        rc_2xy( &clip, ( WORD *)&pxy[4] ); /* set the dest    */
-       vro_cpyf( 3, pxy, &ObjMFDB, ( FDB *)&location );
+       vro_cpyfm( 3, pxy, ( WORD *)&ObjMFDB, ( WORD *)&location );
 
        if( MBUFFER( MenuPtr ) )		/* Clear the buffer  */
-           dos_free( MBUFFER( MenuPtr ) );
+           dos_free( ( LONG )MBUFFER( MenuPtr ) );
        MBUFFER( MenuPtr ) = NULL;
    }
    gsx_sclip( &gl_rscreen );		/* set clip to screen */
@@ -1191,7 +1396,7 @@ ArrowScroll( MenuPtr, cur_obj )
 REG MENU_PTR	MenuPtr;	/* ptr to the menu node     */
 REG WORD        cur_obj;	/* the obj being clicked on */
 {
-   REG GRECT   clip;		/* the blit clip rectangle  */
+   GRECT       clip;		/* the blit clip rectangle  */
    MRETS       mk;		/* the mouse structure      */
    GRECT       rect;		/* temp GRECT		    */
 
@@ -1203,7 +1408,6 @@ REG WORD        cur_obj;	/* the obj being clicked on */
    BOOLEAN     UpArrowFlag;	/* Up arrow clicked on      */
    BOOLEAN     DownArrowFlag;	/* Down arrow clicked on    */
    BOOLEAN     DelayFlag;	/* Do the scroll delay      */
-   WORD        dummy;
 
    WORD	       done;
    WORD        event;	   	/* evnt_multi event    		     */
@@ -1224,7 +1428,7 @@ REG WORD        cur_obj;	/* the obj being clicked on */
 
 
    m1.m_out = TRUE;	/* Look for leaving this menu item */
-   ob_actxywh( MTREE( MenuPtr ), cur_obj, ( GRECT *)&m1.m_x );
+   ob_actxywh( ( LONG )MTREE( MenuPtr ), cur_obj, ( GRECT *)&m1.m_x );
    mn_mask = MU_BUTTON | MU_M1 | MU_TIMER;
 
    /* In order to get here, cur_obj cannot be NIL. */
@@ -1268,10 +1472,7 @@ REG WORD        cur_obj;	/* the obj being clicked on */
           /* get the clipping Rectangle */
 	  clip = *( GRECT *)&MTREE( MenuPtr )[ MTOP_OBJ( MenuPtr )].ob_x;
 
-/*
-          ob_offset( MTREE( MenuPtr ), MPARENT( MenuPtr ), &clip.g_x, &clip.g_y );
- */
-          ob_offset( MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &clip.g_x, &clip.g_y );
+          ob_offset( ( LONG )MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &clip.g_x, &clip.g_y );
 
 	  /* This is MAX_MENU_HEIGHT because to get here we needed to
            * scroll the menu, therefore, its automatically, MAX_MENU_HEIGHT
@@ -1279,10 +1480,10 @@ REG WORD        cur_obj;	/* the obj being clicked on */
 
 	  /* The height is the number of visible objects in the scrolling
 	   * area - set by ( BOTTOM - TOP ) + 1 == # of objects
+ 	   *
+	   * Changed to "HEIGHT - ( SCROLL - FIRST )" cjg 06/10/93
 	   */
-/*          clip.g_h *= (( MB_OBJ( MenuPtr ) - MTOP_OBJ( MenuPtr ) ) + 1 );*/
-	   clip.g_h *= ( ( MAX_MENU_HEIGHT - MSCROLL( MenuPtr )) + 1);
-
+	   clip.g_h *= ( MAX_MENU_HEIGHT - ( MSCROLL( MenuPtr ) - MFIRST_CHILD( MenuPtr ))  );
 
 	  /* 
 	   * Adjust for the presence of both an Up and down arrow.
@@ -1311,7 +1512,7 @@ REG WORD        cur_obj;	/* the obj being clicked on */
 
           /* BLIT the screen portion in the proper direction */ 
 	  gsx_moff();
-          vro_cpyf( 3, pxy, (FDB*)&location,(FDB*)&location);
+          vro_cpyfm( 3, pxy, ( WORD*)&location,(WORD*)&location);
 	  gsx_mon();
 
 	  gsx_sclip( &gl_rscreen );
@@ -1324,11 +1525,11 @@ REG WORD        cur_obj;	/* the obj being clicked on */
 	    /* Redraw the Down arrow if its needed and not already drawn */
 	    if( !DownArrowFlag && ( MB_OBJ( MenuPtr ) != MLAST_CHILD( MenuPtr ) ) )
             {
-		ob_actxywh( MTREE( MenuPtr), MB_OBJ( MenuPtr ), &rect );
+		ob_actxywh( ( LONG )MTREE( MenuPtr), MB_OBJ( MenuPtr ), &rect );
 		MTREE( MenuPtr )[ MB_OBJ( MenuPtr ) ].ob_state = NORMAL;
 		ObjcDraw( MTREE( MenuPtr ), MPARENT( MenuPtr ), &rect );
             }
-	    ob_actxywh( MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &rect );
+	    ob_actxywh( ( LONG )MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &rect );
 
 	    if( MTOP_OBJ( MenuPtr ) != MSCROLL( MenuPtr ) )
 	    {  /* Draw 1 item...*/
@@ -1347,10 +1548,10 @@ REG WORD        cur_obj;	/* the obj being clicked on */
              if( !UpArrowFlag && ( MTOP_OBJ( MenuPtr ) != MSCROLL( MenuPtr) ) )
              {
 	       MTREE( MenuPtr )[ MTOP_OBJ( MenuPtr )].ob_state = NORMAL;
-	       ob_actxywh( MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &rect );
+	       ob_actxywh( ( LONG )MTREE( MenuPtr ), MTOP_OBJ( MenuPtr ), &rect );
                ObjcDraw( MTREE( MenuPtr ), MPARENT( MenuPtr ), &rect );
              }
-	     ob_actxywh( MTREE( MenuPtr ), MB_OBJ( MenuPtr ), &rect );
+	     ob_actxywh( ( LONG )MTREE( MenuPtr ), MB_OBJ( MenuPtr ), &rect );
 
              /* Draw at least one item. */
              rect.g_y -= gl_hchar;
@@ -1421,7 +1622,7 @@ REG WORD        cur_obj;	/* the obj being clicked on */
 	   * The blit routines need to know whether or not to draw
 	   * based upon the current object and the last menu item in the menu.
 	   */
-          cur_obj = ob_find( MTREE( MenuPtr ), MPARENT( MenuPtr ),
+          cur_obj = ob_find( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ),
 	                       1, mk.x, mk.y );
    	  if( !cur_obj || ( cur_obj == MPARENT( MenuPtr ) ) ) 
                cur_obj = NIL;
@@ -1491,7 +1692,7 @@ REG MENU_PTR	MenuPtr;		/* ptr to the node we want checked*/
 {
   REG WORD cur_obj;
 
-  cur_obj = ob_find( MTREE( MenuPtr ), MPARENT( MenuPtr ),
+  cur_obj = ob_find( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ),
 		       1, mk->x, mk->y );
 
   if( !cur_obj || ( cur_obj == MPARENT( MenuPtr ) ) ) 

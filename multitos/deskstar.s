@@ -1,10 +1,20 @@
 *	DESKSTART.S		5/1/91		D.Mui		*
 
 
+*	Set the DESK_PROGRAM (DESKPRG) flag to compile this file for a
+*	replacement Desktop. Clear it for making GEM.SYS
+*       DESK_PROGRAM (DESKPRG) must also be set/cleared in
+*	      SOFTLOAD.H
+*	See the Defines in the makegem/makedesk files.
+
+
+
 	.globl	_crystal
 	.globl	_ctrl_cnts
 	.globl	_desk_vdi
+.iff DESKPRG
 	.globl	_desktop
+.endif
 	.globl	_iconaddr
 
 
@@ -12,11 +22,16 @@
 *
 
 
+.iff DESKPRG
 _desktop:
 	move.l	#bottom,a7
 	clr.l	_iconaddr
 	jsr	_deskmain
 	rts	
+.endif
+
+
+
 
 _crystal:
 	move.l	4(a7),d1
@@ -70,10 +85,10 @@ _ctrl_cnts:			 	* Application Manager
 	.dc.b	2, 1, 1			* func 033	menu_tnormal	
 	.dc.b	1, 1, 2			* func 034	menu_text	
 	.dc.b	1, 1, 1			* func 035	menu_register	
-	.dc.b	0, 0, 0			* func 036		
-	.dc.b	0, 0, 0			* func 037		
-	.dc.b	0, 0, 0			* func 038		
-	.dc.b	0, 0, 0			* func 039		
+	.dc.b	2, 1, 2			* func 036	menu_popup	
+	.dc.b	2, 1, 2			* func 037	menu_attach	
+	.dc.b	3, 1, 1			* func 038	menu_istart	
+	.dc.b	1, 1, 1			* func 039	menu_setting	
 *							 Object Manager
 	.dc.b	2, 1, 1			* func 040	objc_add		
 	.dc.b	1, 1, 1			* func 041	objc_delete	
@@ -145,7 +160,7 @@ _ctrl_cnts:			 	* Application Manager
 	.dc.b	5, 1, 0			* func 101	wind_open	
 	.dc.b	1, 1, 0			* func 102	wind_close	
 	.dc.b	1, 1, 0			* func 103	wind_delete	
-	.dc.b	2, 5, 0			* func 104	wind_get	
+	.dc.b	5, 5, 0			* func 104	wind_get	
 	.dc.b	6, 1, 0			* func 105	wind_set	
 	.dc.b	2, 1, 0			* func 106	wind_find	
 	.dc.b	1, 1, 0			* func 107	wind_update	

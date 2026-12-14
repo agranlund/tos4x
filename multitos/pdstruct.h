@@ -11,7 +11,10 @@
 *	-------------------------------------------------------------
 */
 
-#include	<vdidefs.h>
+#ifndef _PDSTRUCT_H_
+#define _PDSTRUCT_H_
+
+#include	"vdidefs.h"
 
 #define PD	struct pd		/* process descriptor		*/
 #define UDA	struct uda		/* user stack data area		*/
@@ -28,7 +31,8 @@
 typedef UWORD	EVSPEC;
 
 #define KBD_SIZE 	16		/* keyboard size		*/
-#define QUEUE_SIZE 	256		/* message queue size		*/
+#define QUEUE_SIZE 	512		/* message queue size		*/
+					/* was 256, changed 4/8/93 hmk  */
 #define NFORKS 		128		/* incoming events block number	*/
 
 #define MSG_SIZE	8		/* message buffer size in word	*/
@@ -89,7 +93,7 @@ CDA
 
 /*	Each process's super stack size		*/
 
-#define STACK1_SIZE 600
+#define STACK1_SIZE 800
 
 
 /*	Warning! Don't change the following structure's size and field	*/
@@ -291,3 +295,6 @@ FPD				/* forker structure	*/
 #define AMOUSE 		6
 #define ABUTTON 	7
 #define AXBUTTON	8
+
+#endif
+

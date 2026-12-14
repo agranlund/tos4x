@@ -1,39 +1,16 @@
-/*
-*************************************************************************
-*			Revision Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: /u2/MRS/osrevisions/aes/obdefs.h,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 1993/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: obdefs.h,v $
-*  Revision 1.2  1993/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
-* Revision 2.2  89/04/26  18:29:21  mui
-* TT
-* 
-* Revision 2.1  89/02/22  05:31:23  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.1  88/06/02  12:35:57  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
 /*	OBDEFS.H	03/15/84 - 02/08/85	Gregg Morris		*/
 /*	Add 3D definitons		7/7/92	D.Mui			*/
+/*	Add Speedo Font Support		5/18/93 H.M.Krober		*/
+#ifndef _OBDEFS_H_
+#define _OBDEFS_H_
 
 #define ROOT 0
 #define NIL -1
 						/* keybd states		*/
-#define K_RSHIFT 0x0001
-#define K_LSHIFT 0x0002
-#define K_CTRL 0x0004
-#define K_ALT 0x00008
+#define K_RSHIFT	0x0001
+#define K_LSHIFT	0x0002
+#define K_CTRL		0x0004
+#define K_ALT		0x0008
 						/* max string length	*/
 #define MAX_LEN 81
 						/* max depth of search	*/
@@ -79,8 +56,12 @@
 #define NOTS_OR_D 13
 #define ALL_BLACK 15
 						/* font types		*/
-#define IBM 3
-#define SMALL 5
+#define GDOS_PROP	0
+#define	GDOS_MONO	1
+#define GDOS_BITM	2
+#define IBM 		3
+#define GDOS_MBITM	4
+#define SMALL 		5
 
 /* Object Drawing Types */
 						/* Graphic types of obs	*/
@@ -251,10 +232,10 @@ TEDINFO
 	LONG		te_ptmplt;	/* ptr to template		*/
 	LONG		te_pvalid;	/* ptr to validation chrs.	*/
 	WORD		te_font;	/* font				*/
-	WORD		te_junk1;	/* junk word			*/
+	WORD		te_fontid;	/* GDOS font id, was junk1 5/93 */
 	WORD		te_just;	/* justification- left, right...*/
 	WORD		te_color;	/* color information word	*/
-	WORD		te_junk2;	/* junk word			*/
+	WORD		te_fontsize;	/* GDOS font size,was junk2 5/93*/
 	WORD		te_thickness;	/* border thickness		*/
 	WORD		te_txtlen;	/* length of text string	*/
 	WORD		te_tmplen;	/* length of template string	*/
@@ -337,3 +318,5 @@ typedef struct cicon_blk {
 #define TE_LEFT 0
 #define TE_RIGHT 1
 #define TE_CNTR 2
+
+#endif

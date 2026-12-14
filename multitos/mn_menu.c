@@ -43,65 +43,66 @@
  *			- Added MTOP_FLAG() and MB_FLAG()
  *			  This signifies that a submenu is attached.
  *			  The MenuID is in the extended object type.
+ *
+ * 02/11/93   cjg	- Convert to Lattice C 5.51
+ * 02/19/93   cjg	- Force the use of Prototypes
+ * 04/29/93   cjg	- SetMaxHeight() - Fixed max height to be
+ *		   	  height - ( 2 * gl_hchar ).
+ * 05/14/93   cjg	- Modifiy InitMenus() to init list height.
+ *			- Modify RestoreMenu() to handle DropDownLists
+ *			- Added new routines to handle dropdown lists
+ * 06/10/93   cjg 	- Modified MenuScrollAdjust() to handle 
+ *			  scrolling menus whose parents are not
+ *			  at the ROOT.
+ * 			- Modified SetListHeight() to handle 
+ *			  drop-down list menus whose parents are not
+ *			  at the ROOT.
+ * 06/25/93   cjg	- AdjustMenuPosition() - Add SKipFlag.
  */
 
 
 /* INCLUDE FILES
  * ================================================================
  */
-#include <portab.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <objaddr.h>
-#include <gemlib.h>
-#include <osbind.h>
+#include "pgem.h"
+#include "pmisc.h"
 
-#include "mn_tools.h"
+#include "machine.h"
+#include "pdstruct.h"
+#include "dispvars.h"
+#include "objaddr.h"
+#include "osbind.h"
+
+
 
 
 /* EXTERNS
  * ================================================================
  */
-/* in MN_EVENT.C */
-
-EXTERN WORD	MenuBar_Mode;
-EXTERN	BYTE	*dos_xalloc();
-EXTERN BYTE   	UpText[];
-EXTERN BYTE   	DownText[];
-
-
-/* in MN_INDEX.C */
+EXTERN WORD	  MenuBar_Mode;
+EXTERN BYTE   	  UpText[];
+EXTERN BYTE   	  DownText[];
 EXTERN PNODE_PTR  IndexList;
+EXTERN GRECT 	  gl_rfull;	/* GRECT of the full window area */
+EXTERN WORD	  gl_hchar;
+EXTERN WORD	  gl_wchar;
 
+EXTERN WORD	  Old_Offset;
 
-/* in GEMBIND.C */
-EXTERN VOID	ob_delete();
-EXTERN VOID	ob_add();
-
-
-/* in APGSXIF.S */
-EXTERN GRECT 	gl_rfull;	/* GRECT of the full window area */
-EXTERN WORD	gl_hchar;
-EXTERN WORD	gl_wchar;
-
-
-/* in OPTIMIZE.C */
-EXTERN BYTE	*strcpy();
-EXTERN WORD	min();
-
-/* must be declared here, or redeclarations occur */
-MENU_PTR	GetMenuPtr();
 
 /* GLOBALS
  * ================================================================
  */
-MENU_PTR MenuList;		  /* Pointer to the head of the linked list */
-				  /* that contains the structures of the    */
-				  /* menus that are to be displayed, such as*/
-				  /* the ObRect, blit buffer etc...         */
-WORD MAX_MENU_HEIGHT;		  /* The menu height we start scrolling     */
+MENU_PTR MenuList;		/* Pointer to the head of the linked list   */
+				/* that contains the structures of the      */
+				/* menus that are to be displayed, such as  */
+				/* the ObRect, blit buffer etc...           */
+WORD MAX_MENU_HEIGHT;		/* The menu height we start scrolling       */
+
+WORD MAX_LIST_HEIGHT;		/* Inititialize to 8 in mn_init() - cjg     */
+WORD  DListFlag;		/* If TRUE -> This is a Drop Down List Menu */
+MENU_PTR DListPtr;		/* Global Pointer to MenuPtr for	    */
+				/* Drop Down Lists - Sliders Control        */
 
 
 /* FUNCTIONS
@@ -172,14 +173,14 @@ WORD	MenuID;				/* MenuID of node to delete*/
    if( ( MenuPtr = GetMenuPtr( MenuID )) > NULL ) /* Get the Ptr to the node*/
    {					/* YUP!                   */
      if(  MBUFFER( MenuPtr ) )		/* If the menu buffer is  */
-	dos_free( MBUFFER( MenuPtr ));	/* still around, delete it*/
+	dos_free( ( LONG )MBUFFER( MenuPtr ));	/* still around, delete it*/
      MBUFFER( MenuPtr ) = NULL;		/* and clear the variable */
 
      ptr = MenuList;			/* Get the ptr to the head*/
      if( ptr == MenuPtr )		/* Is the Node the 1st one*/
      {					/* Yes! so update the ptr */
 	MenuList = MNEXT( ptr );	/* and give us a new head */
-        dos_free( ptr );			/* So Long to the Node    */
+        dos_free( ( LONG )ptr );			/* So Long to the Node    */
      }
      else					   /* Its not the first */
      {
@@ -188,7 +189,7 @@ WORD	MenuID;				/* MenuID of node to delete*/
 	if( MNEXT( ptr ) == MenuPtr )		   /* Until we find it  */
         {					   /* and delete it!    */
 	   MNEXT( ptr ) = MNEXT( MenuPtr );
-           dos_free( MenuPtr );
+           dos_free( ( LONG )MenuPtr );
         }
      }
    }
@@ -217,9 +218,10 @@ mn_init( VOID )
     /* These are required to make the menu system work and strut its stuff*/
     Init_Delays();
     SetMaxHeight( INIT_MAX_HEIGHT );
-    MenuList  = NULLPTR;  /* Clear out the Master Menu Node Pointer */
-    IndexList = NULLPTR;  /* Clear the SubMenu Index Master Pointer */
+    MenuList  = ( MENU_PTR )NULLPTR;  /* Clear out the Master Menu Node Pointer */
+    IndexList = ( PNODE_PTR )NULLPTR;  /* Clear the SubMenu Index Master Pointer */
     MenuBar_Mode = 0;	  /* 8/3/92 */	
+    MAX_LIST_HEIGHT = INIT_LIST_HEIGHT;  /* cjg 05/14/93 Set Drop Down List Height */
 }
 
 
@@ -271,9 +273,9 @@ REG MENU_PTR	MenuPtr;		/* ptr to the Menu Node */
      MB_FLAG( MenuPtr )   = NONE;
      MB_TXT( MenuPtr )[0] = '\0';
 
-     MBUFFER( MenuPtr )      = NULLPTR;
-     MPREV( MenuPtr )        = NULLPTR;
-     MNEXT( MenuPtr )	     = NULLPTR;
+     MBUFFER( MenuPtr )      = ( LONG *)NULLPTR;
+     MPREV( MenuPtr )        = ( MENU_PTR )NULLPTR;
+     MNEXT( MenuPtr )	     = ( MENU_PTR )NULLPTR;
 
      MSCROLL( MenuPtr )	     = FALSE;
 }
@@ -302,7 +304,7 @@ GetNewMenu( VOID )
 
    if( ( MenuID = FindNewMenuID()) == NULL ) /* Get us a new and unused ID!   */
    {
-       dos_free( newptr );		/* free the node		 */
+       dos_free( ( LONG )newptr );	/* free the node		 */
        return( NULL );			/* a zero to the powers above.   */
    }
 
@@ -430,7 +432,11 @@ REG MENU_PTR	MenuPtr;		/* ptr to the Menu Node   */
 /* CountMenuItems()
  * ================================================================
  * Get the Number of Menu Items in this menu based off of the parent.
- *         Last Child - First Child + 1 == Num of Menu Items.
+ * We count by going through the actual objects rather than
+ * doing a subtraction from the last child to the first child.
+ * This is because when a menu has been shortend for scrolling,
+ * the last child and the first child might only be that for
+ * the original menu, not the shortend scrolled version.
  *
  * IN:  MENU_PTR MenuPtr - Ptr to the menu node in question
  * OUT: returns the number of menu items in this menu.
@@ -548,8 +554,8 @@ BOOLEAN		adjust_flag;		/* see above...            */
      */
      for( obj = MSCROLL( MenuPtr ); obj < offset_obj; obj++ )
      {
-	ObH( parent ) -= ObH( obj );  /* fixup height of root menu */
-        ob_delete( tree, obj );       /* delete object in question */
+	ObH( parent ) -= ObH( obj );    /* fixup height of root menu */
+        ob_delete( ( LONG )tree, obj ); /* delete object in question */
      }
 
     /* update the yoffset starting from the offset object + MSCROLL()
@@ -566,11 +572,8 @@ BOOLEAN		adjust_flag;		/* see above...            */
 
 
     MTOP_OBJ( MenuPtr ) = max( MSCROLL( MenuPtr ), offset_obj);
-/*
-    if(( offset_obj > MSCROLL( MenuPtr ) ) && (MSCROLL( MenuPtr ) != MFIRST_CHILD( MenuPtr )))
- */
-   if(( start_obj > MSCROLL( MenuPtr ) ) && (MSCROLL( MenuPtr ) != MFIRST_CHILD( MenuPtr )))
-   {
+    if(( start_obj > MSCROLL( MenuPtr ) ) && (MSCROLL( MenuPtr ) != MFIRST_CHILD( MenuPtr )))
+    {
         MB_OBJ( MenuPtr ) = min(((( MAX_MENU_HEIGHT - ( MSCROLL( MenuPtr ) - MFIRST_CHILD( MenuPtr )))
 				  + offset_obj ) - 1 ), MLAST_CHILD( MenuPtr ) );
     }
@@ -585,7 +588,7 @@ BOOLEAN		adjust_flag;		/* see above...            */
     for( obj = MLAST_CHILD( MenuPtr ); obj > MB_OBJ( MenuPtr ); obj-- )
     {
        ObH( parent ) -= ObH( obj );
-       ob_delete( tree, obj );
+       ob_delete( ( LONG )tree, obj );
     }
 
     if( MLASTFLAG( MenuPtr ) )		/* CJG 01/13/92 */
@@ -642,14 +645,17 @@ REG MENU_PTR	MenuPtr;	/* ptr to the menu node... */
    /* Fix up menus that have a height > MAX_MENU_HEIGHT 
     * Restore the text that occupied the original menu items, if required
     * If we got this far, it is required....
+    *
+    * HOWEVER, Ignore this for Drop Down Lists.	05/14/93 cjg
     */
-    PopArrowText( MenuPtr );
+    if( !DListFlag )    
+        PopArrowText( MenuPtr );
 
     obj = ObHead( parent );
     while( obj != parent )
     {
 	temp = ObNext( obj );
-        ob_delete( tree, obj );
+        ob_delete( ( LONG )tree, obj );
         ObH( parent ) -= ObH( obj );
 	obj = temp;
     }
@@ -657,7 +663,7 @@ REG MENU_PTR	MenuPtr;	/* ptr to the menu node... */
     /* Add in all the menu items again...*/
     for( obj = MFIRST_CHILD( MenuPtr ); obj <= MLAST_CHILD( MenuPtr ); obj++ )
     {
-       ob_add( tree, parent, obj );
+       ob_add( ( LONG )tree, parent, obj );
        if( IsSelected( obj ) )
            Deselect( obj );
        ObH( parent ) += gl_hchar;
@@ -695,15 +701,20 @@ REG MENU_PTR	MenuPtr;	/* ptr to the menu node... */
  *	      of the screen.
  *	      The menu is adjusted downwards if it exceeds the top 
  * 	      of the screen.
+ * 6) SkipFlag
+ *    FALSE - For the Vertical Position, Adjust the starting item
+ *	      to align with the rect button.
+ *    TRUE  - Skip the alignment of the start item.
  */
 VOID
-AdjustMenuPosition( MenuPtr, xpos, ypos, rect, Horizontal_Flag, Vertical_Flag )
+AdjustMenuPosition( MenuPtr, xpos, ypos, rect, Horizontal_Flag, Vertical_Flag, SkipFlag )
 REG MENU_PTR	MenuPtr;	    /* ptr to the Menu Node         */
 WORD		xpos;		    /* xpos that we originally want */
 WORD		ypos;		    /* ypos that we originally want */
 GRECT		*rect;		    /* GRECT of the button          */
 BOOLEAN		Horizontal_Flag;    /* See above...		    */
 BOOLEAN		Vertical_Flag;	    /* See above...		    */
+BOOLEAN		SkipFlag;	    /* See above...		    */
 {
    REG OBJECT *tree;			        /* Local tree variable   */
    REG WORD   parent;				/* menu object           */
@@ -745,7 +756,11 @@ BOOLEAN		Vertical_Flag;	    /* See above...		    */
    * ADJUST IN THE VERTICAL POSITION
    *------------------------------------------------------------------
    */
-   ObY( parent ) = MYPOS( MenuPtr ) = ypos - ObY( MSTART_OBJ( MenuPtr ) );
+   if( !SkipFlag )
+      ObY( parent ) = MYPOS( MenuPtr ) = ypos - ObY( MSTART_OBJ( MenuPtr ) );
+   else
+      ObY( parent ) = MYPOS( MenuPtr ) = ypos;		/* CJG 06/25/93 */
+
    if( Vertical_Flag )	/* Check and adjust if the menu exceeds the */
    {			/* Screen dimensions.			    */
         /* Check and adjust if the menu exceeds the top of the menu */
@@ -798,15 +813,15 @@ WORD		start_obj;	/* the menu item that we want on top*/
 
 	/* Add in the objects preceding up to offset_obj */
 	for( obj = offset_obj; obj < MTOP_OBJ( MenuPtr ); obj++ )
-	   ob_add( MTREE( MenuPtr ), MPARENT( MenuPtr ), obj );
+	   ob_add( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ), obj );
 	MTOP_OBJ( MenuPtr ) = offset_obj;
 
-        /* Delete the bottom object or objects.*/
-        new_bottom = min( (MAX_MENU_HEIGHT - MSCROLL(MenuPtr))+start_obj,
-			   MLAST_CHILD( MenuPtr ) );
+        /* Delete the bottom object or objects. - Modified cjg 06/10/93 */
+        new_bottom = min( (MAX_MENU_HEIGHT - ( MSCROLL(MenuPtr) - MFIRST_CHILD( MenuPtr ) ))
+			   +start_obj - 1, MLAST_CHILD( MenuPtr ) );
 
 	for( obj = ( new_bottom + 1 ); obj <= MB_OBJ( MenuPtr ); obj++ )
-             ob_delete( MTREE( MenuPtr ), obj );
+             ob_delete( ( LONG )MTREE( MenuPtr ), obj );
 	MB_OBJ( MenuPtr ) = new_bottom;
     }
     else
@@ -815,14 +830,15 @@ WORD		start_obj;	/* the menu item that we want on top*/
 
         /* Delete the starting objects. */
 	for( obj = MTOP_OBJ( MenuPtr ); obj < offset_obj; obj++ )
-           ob_delete( MTREE( MenuPtr ), obj );
+           ob_delete( ( LONG )MTREE( MenuPtr ), obj );
         MTOP_OBJ( MenuPtr ) = offset_obj;
       
-        /* Add in the bottom objects */
-        new_bottom = min( (MAX_MENU_HEIGHT - MSCROLL(MenuPtr))+start_obj,
-			   MLAST_CHILD( MenuPtr ) );
+        /* Add in the bottom objects - Modified cjg 06/10/93  */
+        new_bottom = min( (MAX_MENU_HEIGHT - ( MSCROLL(MenuPtr) - MFIRST_CHILD( MenuPtr )) )
+			  +start_obj - 1, MLAST_CHILD( MenuPtr ) );
+
         for( obj = MB_OBJ( MenuPtr ) + 1; obj <= new_bottom; obj++ )
-           ob_add( MTREE( MenuPtr ), MPARENT( MenuPtr ), obj );
+           ob_add( ( LONG )MTREE( MenuPtr ), MPARENT( MenuPtr ), obj );
         MB_OBJ( MenuPtr ) = new_bottom;
     }
 
@@ -956,9 +972,211 @@ WORD	height;
      MAX_MENU_HEIGHT = MIN_HEIGHT;
 
    /* See if we exceed the height of the screen */
-   max_height = (( gl_rfull.g_h - ( gl_hchar / 2 ) - 1 )/ gl_hchar);
+/*   max_height = (( gl_rfull.g_h - ( gl_hchar / 2 ) - 1 )/ gl_hchar);*/
+   max_height = (( gl_rfull.g_h - ( gl_hchar * 2 ) )/ gl_hchar);/* cjg 04/29/93*/
    if( height >= max_height )
      MAX_MENU_HEIGHT = max_height;
 
    return( MAX_MENU_HEIGHT );
 }
+
+
+
+
+
+/* CheckListHeight()
+ * ================================================================
+ * The menu will be shortened to MAX_LIST_HEIGHT
+ * In addition, the starting object will be the first menu item if
+ * possible and it will be selected.
+ * If there are fewer than MAX_LIST_HEIGHT menu items, the menu
+ * will appear as a popup with no sliders.
+ *
+ * IN:  MENU_PTR MenuPtr - The ptr to the Menu Node that we need to check.
+ * OUT: VOID
+ */
+VOID
+CheckListHeight( MenuPtr )
+REG MENU_PTR	MenuPtr;		/* ptr to the Menu Node   */
+{
+    REG OBJECT *tree;
+
+    ActiveTree( MTREE( MenuPtr ) );
+
+    MWIDTH( MenuPtr  ) = ObW( MPARENT( MenuPtr ) );     /* Set width and the*/
+    MHEIGHT( MenuPtr ) = ObH( MPARENT( MenuPtr ) );     /* height ( init )  */
+
+    if( MNUM_ITEMS( MenuPtr ) > MAX_LIST_HEIGHT )
+       SetListHeight( MenuPtr, MSTART_OBJ( MenuPtr ) );	
+
+    Old_Offset = MOFFSET( MenuPtr );
+}
+
+
+
+
+
+/* SetListHeight()
+ * ================================================================
+ * Sets the menu height to MAX_LIST_HEIGHT and cut it down to size.
+ * THIS IS FOR A DROP DOWN LIST.
+ *
+ * IN: MENU_PTR MenuPtr   - the menu ptr in question
+ *     WORD     start_obj - the menu item that we should have at the top.
+ *
+ * OUT: VOID
+ */
+VOID
+SetListHeight( MenuPtr, start_obj )
+REG MENU_PTR	MenuPtr;		/* ptr to the menu node    */
+WORD		start_obj;		/* menu item at the top    */
+{
+    REG	OBJECT *tree;			/* object tree in question */
+    REG WORD   obj;			/* temp object             */
+    WORD       parent;			/* menu object             */
+    WORD       offset_obj, temp;	/* Offset menu item        */
+
+    ActiveTree( MTREE( MenuPtr ) );
+    parent  = MPARENT( MenuPtr );
+
+    /* Find the offset object necessary */
+    offset_obj = start_obj;
+
+    /* We've added startobj - MPARENT so that we can adjust
+     * for those menus who don't start with root == 0.
+     *
+     * If the start_obj is less than the scrolling starting object,
+     * just position the offset to the first child.
+     */
+
+     if( start_obj <= MFIRST_CHILD( MenuPtr ) )
+     {
+	 offset_obj = MFIRST_CHILD( MenuPtr );
+     }
+     else
+     {
+	     /* Start the object as the first Displayed item! */
+             offset_obj = start_obj;
+             temp = MNUM_ITEMS( MenuPtr ) - MAX_LIST_HEIGHT + MFIRST_CHILD( MenuPtr );
+             if( offset_obj >= temp )
+                offset_obj = temp;
+     }
+
+
+
+    /* Delete the menu items from MFIRST_CHILD to offset object. */
+    for( obj = MFIRST_CHILD( MenuPtr ); obj < offset_obj; obj++ )
+    {
+	ObH( parent ) -= ObH( obj );  /* fixup height of root menu */
+        ob_delete( ( LONG )tree, obj );     /* delete object in question */
+    }
+
+    /* update the yoffset starting from the offset object
+     * by fixing up based upon the height based on height of text
+     */
+    for( obj = offset_obj; obj <= MLAST_CHILD( MenuPtr ); obj++ )
+	  ObY( obj ) = ( obj - offset_obj ) * ObH( obj );
+
+    /* Now, shorten the menu to the new height reducing the size of the
+     * root menu and deleting the excess menu items.
+     */
+    for( obj = MLAST_CHILD( MenuPtr ); obj > ( offset_obj + MAX_LIST_HEIGHT - 1 ); obj-- )
+    {
+       ObH( parent ) -= ObH( obj );
+       ob_delete( ( LONG )tree, obj );
+    }
+
+    MTOP_OBJ( MenuPtr ) = offset_obj;
+    MB_OBJ( MenuPtr ) = min( offset_obj + MAX_LIST_HEIGHT - 1, MLAST_CHILD( MenuPtr ) );
+
+    if( MLASTFLAG( MenuPtr ) )		/* CJG 01/13/92 */
+      ObFlags( MB_OBJ( MenuPtr )) = LASTOB;
+
+    MOFFSET( MenuPtr ) = offset_obj;
+
+    /* Adjust the height of the GRECT to be set to new adjusted height */
+    MHEIGHT( MenuPtr ) = ObH( parent );
+}
+
+
+
+
+/* DListAdjust()
+ * ================================================================
+ * Adjust the resource menu tree while scrolling up and down
+ * IN A DROP DOWN LIST. This is MUCH quicker than just doing a RestoreMenu().
+ * This routine scrolls by adding and deleting objects on the fly.
+ *
+ * IN: MENU_PTR MenuPtr - Ptr to the menu node in question.
+ *     WORD     start_obj - the menu item that we want on top
+ *
+ * OUT: VOID
+ */
+VOID
+DListAdjust( MenuPtr, start_obj )
+REG MENU_PTR	MenuPtr;	/* ptr to the menu node in question */
+WORD		start_obj;	/* the menu item that we want on top*/
+{
+    REG OBJECT *tree;		/* temp tree variable      */
+    REG WORD   obj;		/* temp obj variable       */
+    WORD       offset_obj;	/* the offset/start object */
+    WORD       new_bottom;	/* the new bottom object   */
+
+    ActiveTree( MTREE( MenuPtr ) );
+
+    /* Find the Direction of the Scroll */
+    offset_obj = start_obj;
+
+    if( offset_obj < MTOP_OBJ( MenuPtr ) )
+    {
+	/*  UP ARROW SCROLL */
+
+	/* Add in the objects preceding up to offset_obj */
+	for( obj = offset_obj; obj < MTOP_OBJ( MenuPtr ); obj++ )
+	   ob_add( ( LONG )tree, MPARENT( MenuPtr ), obj );
+	MTOP_OBJ( MenuPtr ) = offset_obj;
+
+        /* Delete the bottom object or objects.*/
+        new_bottom = start_obj + MAX_LIST_HEIGHT - 1;
+
+	for( obj = ( new_bottom + 1 ); obj <= MB_OBJ( MenuPtr ); obj++ )
+             ob_delete( ( LONG )tree, obj );
+	MB_OBJ( MenuPtr ) = new_bottom;
+    }
+    else
+    {
+ 	/* DOWN ARROW SCROLL */
+
+        /* Delete the starting objects. */
+	for( obj = MTOP_OBJ( MenuPtr ); obj < min( MB_OBJ( MenuPtr ) + 1, offset_obj ); obj++ )
+         ob_delete( ( LONG )tree, obj );
+        MTOP_OBJ( MenuPtr ) = offset_obj;
+      
+        /* Add in the bottom objects */
+        new_bottom = start_obj + MAX_LIST_HEIGHT - 1;
+
+        for( obj = max( MB_OBJ( MenuPtr ) + 1, offset_obj ); obj <= new_bottom; obj++ )
+           ob_add( ( LONG )tree, MPARENT( MenuPtr ), obj );
+        MB_OBJ( MenuPtr ) = new_bottom;
+    }
+
+    /* Adjust the ypos offsets */
+    for( obj = MTOP_OBJ( MenuPtr ); obj <= MB_OBJ( MenuPtr ); obj++ )
+    {
+       MTREE( MenuPtr )[obj].ob_state &= ~SELECTED;
+
+       MTREE( MenuPtr )[obj].ob_y = ( obj - MTOP_OBJ( MenuPtr )) *
+			            MTREE( MenuPtr )[ MTOP_OBJ( MenuPtr ) ].ob_height;
+
+       MTREE( MenuPtr )[obj].ob_flags &= ~LASTOB;
+    }
+
+    /* Set the LASTOB only if the menu started out that way. */
+    if( MLASTFLAG( MenuPtr ) )
+        MTREE( MenuPtr )[ MB_OBJ( MenuPtr ) ].ob_flags |= LASTOB;
+
+    MOFFSET( MenuPtr ) = offset_obj;		/* set the new offset  */
+}
+
+
+

@@ -1,29 +1,3 @@
-/*
-*************************************************************************
-*			Revision Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: f:\multitos/RCS/gemflag.c,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 1993/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: gemflag.c,v $
-*  Revision 1.2  1993/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
-* Revision 2.2  89/04/26  18:22:31  mui
-* TT
-* 
-* Revision 2.1  89/02/22  05:26:01  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.1  88/06/02  12:31:47  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
 /*	GEMFLAG.C	1/27/84 - 02/08/85	Lee Jay Lorenzen	*/
 /*	Reg Opt		03/09/85		Derek Mui		*/
 /*	1.1		03/23/85 - 6/19/85	Lowell Webster		*/
@@ -31,6 +5,8 @@
 /*	Fix at unsync	3/7/88			D.Mui			*/
 /*	Moved wm_update and wm_new to here 	2/26/91	D.Mui		*/
 /*	Change at take_ownership		4/23/91	D.Mui		*/	
+/*	Convert to Lattice C 5.51		2/17/93 C.Gee		*/
+/*	Force the use of prototypes		2/24/93	C.Gee		*/
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -47,19 +23,15 @@
 *	Copyright (C) 1985			Digital Research Inc.
 *	-------------------------------------------------------------
 */
+#include "pgem.h"
+#include "pmisc.h"
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <aesmint.h>
+#include "machine.h"
+#include "dispvars.h"
+#include "mintbind.h"
 
-EXTERN	PD	*idtopd();
-EXTERN	VOID	evinsert();
-EXTERN	VOID	zombie();
 
+EXTERN	WORD	gl_multi;
 EXTERN	WORD	aesid;
 EXTERN	WORD	gl_smid;
 EXTERN	GRECT	gl_rscreen;
@@ -124,7 +96,7 @@ take_ownership( ownit )
 	  }
 	  wm_update( 0 );
 	
-	  Debug7( "off\r\n" );
+	  Debug7( "restore mouse\r\n" );
 	}
 }
 
@@ -132,42 +104,46 @@ take_ownership( ownit )
 /*	Wake up the screen waiting process	*/
 
 	VOID
-unsync()
+unsync( VOID )
 {
 	PD	*p;
 	
 	if ( p = slr )	/* if sombody is waiting then wake him up */
 	{
 	  Debug7( p->p_name );
-	  Debug7( " is unblocked\r\n" );
+	  Debug7( " is unblocked (unsync)\r\n" );
 	  slr = p->p_link;
 	  spdid = p->p_pid;
 	  p->p_state = PS_READY;
 	  link_tail( &drl, p );
 	}
-	else
+	else {
+	  Debug7("unsync: clear spdid\r\n");
 	  spdid = 0;
+	}
 }
 
 
 /*	Release the window control and let the sleeping process awake	*/
 
 	WORD
-nosync( )
+nosync( VOID )
 {
 	if ( currpd->p_wmtas )
 	  currpd->p_wmtas--;
 	
 	if ( spdid == currpd->p_pid )	/* does he owns the screen?*/
 	{
-	  Debug6( currpd->p_name );
-	  Debug6( " release wm_update\r\n" );	  
-	  if ( !currpd->p_wmtas )	/* count down		*/
+	  Debug7( currpd->p_name );
+	  Debug7( " release wm_update\r\n" );	  
+	  if ( !currpd->p_wmtas ) {	/* count down		*/
 	    unsync();			/* wake someone up	*/
-
+	  } else {
+		Debug7("unsync not called, p_wmtas="); Ndebug7((LONG)currpd->p_wmtas);
+	  }
 	  return( TRUE ); 
 	}
-
+	Debug7("nosync failed\r\n");
 	return( FALSE );
 }
 
@@ -210,16 +186,21 @@ ch_wmlock( p, reset )
 
 
         WORD
-wm_update( flag )
+wm_update ( flag )
         WORD	flag;
 {				/* if critical error then bypass it	*/
 
 	WORD	ret;
 
+	Debug6("Wm_update called, flag="); Ndebug6((LONG)flag);
+
 	if ( ( !currpd ) || ( currpd == errpd ) || ( currpd->p_pid == aesid ) 
 	     || ( currpd->p_state == PS_DEAD ) 
-	     || ( currpd->p_state == PS_ZOMBIE ) )
+	     || ( currpd->p_state == PS_ZOMBIE ) ) {
+	  Debug6("Wm_update returns FALSE\r\n");
 	  return( FALSE );
+	}
+
 
 	ret = TRUE;
 
@@ -244,10 +225,10 @@ wm_update( flag )
 	      {				/* No		*/
 		currpd->p_prvstate = currpd->p_state;
 		currpd->p_state = PS_BLOCKED;
-/*		Debug0( "wm_update call dsptch\r\n" );	*/
-		if ( !dsptch( currpd ) )
+		Debug6( "wm_update call dsptch\r\n" );	
+		if ( !dsptch() )	/* REALLY??? */
 		{
-	  	  Debug1( "Wm_update calls dsptch fails\r\n" );
+	  	  Debug6( "Wm_update calls dsptch fails\r\n" );
 		  while(1)
 		  {
 		  }
@@ -266,8 +247,10 @@ wm_update( flag )
 	 case 3:         
 	    if ( flag & 0x0100 )/* just checking */
 	    {
-	      if ( ( spdid ) && ( currpd->p_pid != spdid ) )		
+	      if ( ( spdid ) && ( currpd->p_pid != spdid ) ) {
+		Debug6("Wm_update returns FALSE (checking mode)\r\n");	
 		return( FALSE );
+	      }
 	    }
 
            take_ownership( 1 );
@@ -279,7 +262,8 @@ wm_update( flag )
 		
 	   break;		 	
         }
-	
+
+	Debug6("Wm_update returns TRUE\r\n");	
 	return( ret );
 }
 

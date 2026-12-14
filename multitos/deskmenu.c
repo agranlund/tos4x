@@ -15,39 +15,41 @@
 /*	  - Add set_video() to do_opt()					*/
 /*	Changes to tb3[] - added VIDITEM object				*/
 /*      Changes to hdkeybd() - added VIDITEM object			*/
-
-
+/*	Convert to Lattice C 5.51		02/18/93 C.Gee		*/
+/*	Changed 2 uses of WINICON to SMILEY     02/28/93 C.Gee		*/
+/*	These two are TREES called by get_tree().			*/	
+/*	Changed v_hardcopy() to d_v_hardcopy()  03/31/93 C.Gee		*/
+/*	Replaced the hardcoded keyboard tables with BIOS calls 5/3/93 ERS */
+/*	Add window iconifying.			05/04/93 H.Krober	*/
+/*	Add "Iconify All" windows support	05/27/93 H.Krober	*/
+/*	Add life to iconified windows		06/01/93 H.Krober	*/  
 /************************************************************************/
 /*	New Desktop for Atari ST/TT Computer				*/
 /*	Atari Corp							*/
 /*	Copyright 1989,1990 	All Rights Reserved			*/
 /************************************************************************/
 
-#include <portab.h>
-#include <machine.h>
-#include <deskobde.h>
-#include <deskdefi.h>
-#include <deskwin.h>
-#include <message.h>
-#include <gemdefs.h>
-#include <mintbind.h>
-#include <deskusa.h>
-#include <osbind.h>
-#include <extern.h>
+#include "portab.h"
+#include "machine.h"
+#include "obdefs.h"
+#include "deskdefi.h"
+#include "deskwin.h"
+#include "message.h"
+/*#include "gemdefs.h"*/
+#include "mintbind.h"
+#include "deskusa.h"
+#include "osbind.h"
+#include "extern.h"
+#include "pdesk.h"
+#include "pmisc.h"
 
-EXTERN	CICONBLK	**get_color_rsc();	
-EXTERN	BYTE	*get_fstring();
-EXTERN	BYTE	*malloc();
-EXTERN	APP	*app_key();
-EXTERN	BYTE	*get_string();
-EXTERN	WINDOW	*get_win();
-EXTERN	WINDOW	*get_top();
-EXTERN	BYTE	*r_slash();
-EXTERN	BYTE	toupper();
-EXTERN	OBJECT	*get_tree();
-EXTERN	WINDOW	*w_gfirst();
-EXTERN	WINDOW	*w_gnext();
-EXTERN	BYTE	*g_name();
+/* #define DEBUGGING */
+#ifdef DEBUGGING
+#include "pdstruct.h"
+EXTERN	PD	*currpd;
+EXTERN	WORD	d_multi;
+EXTERN VOID Debug(WORD, BYTE *);
+#endif
 
 EXTERN	LONG	gl_vdo;
 EXTERN	WORD	q_change;
@@ -63,57 +65,17 @@ EXTERN	BYTE	mkeys[];
 EXTERN	BYTE	restable[];
 EXTERN	WORD	ftab[];
 
-EXTERN	WORD	mv_desk();
 EXTERN	WORD	st_keybd;
+EXTERN	WORD	d_multi;
 
+EXTERN	WORD	win_alliconified;
 
+WORD	all_icontop;	/* "All Iconify" Window is top */
+#ifdef OBSOLETE_CODE
 WORD	icn_whandle;
+#endif
 WORD	d_exit;		/* desktop exit flag	*/
 BYTE	mentable[MAXMENU];
-BYTE	*keytable;
-BYTE	*contable;
-
-/*	Alternate keys table	*/
-
-/*	USA|UK|SPAIN|ITALY|SWEDEN	*/
-WORD	key1table[] = { 0x1e00, 0x3000, 0x2e00, 0x2000, 0x1200, 0x2100, 0x2200,
-			0x2300, 0x1700, 0x2400, 0x2500, 0x2600, 0x3200, 0x3100,
-			0x1800, 0x1900, 0x1000, 0x1300, 0x1f00, 0x1400, 0x1600,
-			0x2f00, 0x1100, 0x2d00, 0x1500, 0x2c00, 0 };
-
-/*	GERMANY|SWISSFRE|SWISSGER	*/
-WORD	key2table[] = { 0x1e00, 0x3000, 0x2e00, 0x2000, 0x1200, 0x2100, 0x2200,
-			0x2300, 0x1700, 0x2400, 0x2500, 0x2600, 0x3200, 0x3100,
-			0x1800, 0x1900, 0x1000, 0x1300, 0x1f00, 0x1400, 0x1600,
-			0x2f00, 0x1100, 0x2d00, 0x2c00, 0x1500, 0 };
-
-/*	FRENCH				*/
-WORD	key3table[] = { 0x1000, 0x3000, 0x2e00, 0x2000, 0x1200, 0x2100, 0x2200,
-			0x2300, 0x1700, 0x2400, 0x2500, 0x2600, 0x2700, 0x3100,
-			0x1800, 0x1900, 0x1e00, 0x1300, 0x1f00, 0x1400, 0x1600,
-			0x2f00, 0x2c00, 0x2d00, 0x1500, 0x1100, 0 };
-
-
-/*	Control keys table	*/
-
-/*	USA|UK|SPAIN|ITALY|SWEDEN	*/
-WORD	con1table[] = {0x1e01, 0x3002, 0x2e03, 0x2004, 0x1205, 0x2106, 0x2207,
-		       0x2308, 0x1709, 0x240a, 0x250b, 0x260c, 0x320d, 0x310e,
-		       0x180f, 0x1910, 0x1011, 0x1312, 0x1f13, 0x1414, 0x1615,
-		       0x2f16, 0x1117, 0x2d18, 0x1519, 0x2c1a, 0 };
-
-/*	GERMANY|SWISSFRE|SWISSGER 	*/
-WORD	con2table[] = { 0x1e01, 0x3002, 0x2e03, 0x2004, 0x1205, 0x2106, 0x2207,
-			0x2308, 0x1709, 0x240a, 0x250b, 0x260c, 0x320d, 0x310e,
-			0x180f, 0x1910, 0x1011, 0x1312, 0x1f13, 0x1414, 0x1615,
-			0x2f16, 0x1117, 0x2d18, 0x2c19, 0x151a, 0 };
-
-/*	FRENCH			*/
-WORD	con3table[] = { 0x1001, 0x3002, 0x2e03, 0x2004, 0x1205, 0x2106, 0x2207,
-			0x2308, 0x1709, 0x240a, 0x250b, 0x260c, 0x270d, 0x310e,
-			0x180f, 0x1910, 0x1e11, 0x1312, 0x1f13, 0x1414, 0x1615,
-			0x2f16, 0x2c17, 0x2d18, 0x1519, 0x111a, 0 };
-
 /*	Arrow keys table	*/
 WORD	arrowtab[] = { 0x4d36, 0x5032, 0x4838, 0x4b34, 0x4800, 0x5000, 0x4d00,
 		       0x4b00, 0 };
@@ -136,12 +98,6 @@ WORD	tb3[MAXMENU] = { OPENITEM, SHOWITEM, SEAMENU,  DELMENU,  NEWFITEM,
 			 READINF,  MEMMENU,  SAVEITEM, PRINTITE, BITBLT,
 			 VIDITEM };
 
-#if 0	/* no longer used: ++ERS 2/17/93 */
-/*	Alternate Number Table	*/
-
-WORD	altnum[] = { 0x7800, 0x7900, 0x7a00, 0x7c00, 0x7d00, 0x7b00, 0 };
-#endif
-
 WORD	o_status;	/* for o_select	*/
 WINDOW	*o_win;
 WORD	o_type;
@@ -159,7 +115,7 @@ ch_key( i )
 	REG BYTE	*str;
 
 	obj = menu_addr;
-	str = obj[tb3[i]].ob_spec;
+	str = ( BYTE *)obj[tb3[i]].ob_spec;
 	l = strlen( str );	  
 	if ( mentable[i] )
 	{
@@ -174,7 +130,7 @@ ch_key( i )
 /*	Put keys into the menus	*/
 	
 	VOID
-put_keys( )
+put_keys( VOID )
 {
 	REG WORD	i;
 
@@ -209,6 +165,44 @@ loop_find( input, table, index )
 	return( FALSE );  
 }
 
+/* find the control or alternate key corresponding
+ * to the given VDI keycode. Puts the capital letter
+ * version of the key into *index, and returns
+ *   0 -- if no alt or control key is found
+ *   1 -- if a control key was found
+ *   2 -- if an alt key was found
+ * E.g. if the VDI keycode corresponds to ALT-A,
+ * then *index is set to 'A', and 2 is returned.
+ * Only ALT+letter and CONTROL+letter combinations are
+ * checked for here.
+ */
+	WORD
+key_find( keycode, index )
+	WORD keycode;
+	WORD *index;
+{
+	BYTE *capstab;
+	WORD scancode;
+	BYTE letter;
+
+/* get the Caps Lock table from the BIOS */
+ 	capstab = *( ((char **)Keytbl(-1L, -1L, -1L)) + 2 );
+	scancode = (keycode & 0x7f00) >> 8;
+	letter = capstab[scancode];
+	if (letter < 'A' || letter > 'Z')
+	  return 0; /* not a letter at all */
+	if ((keycode & 0x00ff) == (letter & 0x1f))
+	{
+	  *index = letter;
+	  return 1;		/* control+letter */
+	}
+	if ((keycode & 0x00ff) == 0)
+	{
+	  *index = letter;
+	  return 2;		/* alt+letter */
+	}
+	return 0;
+}
 
 	VOID
 men_ienable( obj, which, enable )
@@ -225,19 +219,28 @@ men_ienable( obj, which, enable )
 /*	Enable or disable the menu item according to current status	*/
 
 	VOID
-menu_verify()
+menu_verify( VOID )
 {
 	WORD	enable;
 	REG 	WORD	i;
-	WINDOW	*win;
 	WORD	type;
 	BYTE	*str;
+	WINDOW	*wp;
+
 			/* If there is a window opened/closed	*/
 
         o_select();	/* check to see if there is anything selected */
 	x_select();
 
 	enable = ( winhead->w_id == -1 ) ? FALSE : TRUE;	
+
+	if (enable) {
+		wp = get_top();
+		if (wp && wp->w_iconified == TRUE)
+			enable = FALSE;
+		if (all_icontop)
+			enable = FALSE;
+	}
 
 	i = 0;	
 	while( tb1[i] )
@@ -264,13 +267,15 @@ menu_verify()
 
 	enable = FALSE;
 
-	if ( w_gfirst() )
+	if (!all_icontop && w_gfirst() )
 	{
 	  if ( w_gnext() )
 	    enable = TRUE;
 
+	  men_ienable( menu_addr, CLSWITEM, TRUE ); /* +++ 5/5/93 HMK */
  	  men_ienable( menu_addr, SEAMENU, TRUE );
  	  men_ienable( menu_addr, SHOWITEM, TRUE );
+	  men_ienable( menu_addr, SELALL, TRUE ); /* +++ 6/2/93 HMK */
 	}
 
  	men_ienable( menu_addr, BOTTOP, enable );
@@ -282,19 +287,25 @@ menu_verify()
 /*	Select all objects inside the window	*/
 
 	VOID
-sel_all( )
+sel_all( VOID )
 {
 	REG WINDOW	*win;
 	REG DIR		*dir;
-	REG WORD	i;
+	REG WORD	i, items;
 	BYTE		buffer[14];
 
-	if ( win = w_gfirst() )
+	if ( (win = w_gfirst()) != 0 /* && !win->w_iconified*/)
 	{
 	  clr_dicons( );
-          dir = win->w_memory;
+	  if (win->w_iconified) {
+		dir = &win->w_icndir;
+		items = 1;
+	  } else {
+	          dir = ( DIR *)win->w_memory;
+		  items = win->w_items;
+	  }
 	  strcpy( g_name( win->w_path ), buffer );
-	  for ( i = 0; i < win->w_items; i++ )
+	  for ( i = 0; i < items; i++ )
 	  {
 	    if ( wildcmp( buffer, dir[i].d_name ) )
 	      dir[i].d_state = SELECTED; 	    
@@ -316,37 +327,12 @@ hd_keybd( key, keystate )
 	REG WORD	item;
 	WORD		msgbuff[8];
 	BYTE		buffer[14];
-	WORD		i,num_icon;
-	BYTE		*str;
+	WORD		i, ctrl;
 	APP		*app;
+#ifdef OBSOLETE_CODE
 	WORD		x,y,w,h;
-	CICONBLK	**icn_ptr;
 	ICONBLK		*iblk;
-
-	switch( st_keybd )
-	{
-	  case 1:
-	  case 7:
-	  case 8:
-	    keytable = key2table;
-	    contable = con2table;
-	    break;
-	  case 2:
-	    keytable = key3table;
-	    contable = con3table;
-	    break;
-	  case 0:	/* usa */
-	  case 3:	/* uk	*/
-	  case 4:	/* spain */
-	  case 5:	/* italy */
-   	  case 6:	/* sweden */
-	  default:
-	    keytable = key1table;
-	    contable = con1table;
-	    break;	    				
-	}
-
-
+#endif
 	if ( app = app_key( key ) )
 	{
 	  exec_file( app->a_name, (WINDOW*)0, 0, Nostr );
@@ -412,53 +398,34 @@ hd_keybd( key, keystate )
 	  }
 	}
 
-#if 0
-/* commented out 2/17/93 by ERS, for 2 reasons: (1) to
- * save a bit of space, and (2) because using an ALT key
- * to select the current resolution produced a bogus
- * error message. We're concentrating on Falcon now,
- * and this code never did work on Falcon, so it isn't
- * worth the hassle to maintain it.
- */
-					/* 7/16/92 */
-	if ( ( gl_vdo & HIGHWORD ) <= TT )
-	{
-	  if ( loop_find( key, altnum, &i ) )
-	  {
-	    if ( restable[i] )
-	    {
-	      if ( desk_chres( i + 1, 0 ) )
-	        d_exit = L_CHGRES;
-
-	      return;
-	    }
-	  }
-	}
-#endif
-					/* open a disk drive	*/
-	if ( loop_find( key, keytable, &i ) )
+	ctrl = key_find( key, &i );
+	if ( ctrl == 2 )	/* ALT+key pressed */
 	{
 	  if ( win )
 	    clr_xwin( win, TRUE );
 hx_1:	  strcpy( wildext, buffer );
-	  buffer[0] = i + 'A';	
+	  buffer[0] = i;	
 	  open_disk( 0, buffer, TRUE );
 	  return;
 	}
 
-	if ( loop_find( key, contable, &i ) )
+	if ( ctrl == 1 )	/* control key pressed */
 	{
-	  if ( ch_drive( i + 'A' ) )
+	  if ( ch_drive( i ) )
 	  {
 	    if ( win )	/* replace top window	*/
 	    {		
 	      strcpy( win->w_path, win->w_buf );
 	      strcpy( g_name( win->w_path ), buffer );
 	      strcpy( wildext, win->w_path );
-	      win->w_path[0] = i + 'A';
+	      win->w_path[0] = i;
 	      rep_path( buffer, win->w_path );	
 	      if ( !up_win( win, FALSE ) )
 	        strcpy( win->w_buf, win->w_path );
+	      if (win->w_iconified) {	/* +++ HMK 5/5/93   */	
+		set_wiconname(win); 	/* change icon name */
+		do_redraw( win->w_id, &win->w_work, 0 );
+	      }
 	      return;
 	    }
 	    else	/* open a window	*/	
@@ -466,7 +433,7 @@ hx_1:	  strcpy( wildext, buffer );
 	  }
 	}
 
-	if ( win )			/* there is a window	*/
+	if ( win && !win->w_iconified)		/* there is a window	*/
 	{
 	  if ( loop_find( key, arrowtab, &i ) )
 	  {
@@ -486,7 +453,7 @@ hx_1:	  strcpy( wildext, buffer );
 
 	if ( key == 0x4700 )		/* clr home	*/
 	{
-	  form_dial( 3, 0, 0, 0, 0, full.x, full.y, full.w, full.h );	 
+	  form_dial( 3, 0, 0, 0, 0, full.g_x, full.g_y, full.g_w, full.g_h );	 
 	  return;
 	}
 
@@ -510,16 +477,17 @@ hx_1:	  strcpy( wildext, buffer );
 	    up_win( win, TRUE );
 	}
 
+#ifdef OBSOLETE_CODE
 	if ( key == 0x071e )		/* control 6	*/
 	{
 	  icn_whandle = wind_create( MOVE|CLOSE|NAME, 50, 50, 32, 32 );
 	  if ( icn_whandle != -1 )
 	  {	   	
-	    if ( save_inf( FALSE ) )	/* save the current environment */
+	    if ( save_inf( FALSE, (BYTE *) 0L ) )	/* save the current environment */
 	    {
 	      obj = get_tree( SMILEY );
 	      iblk = (ICONBLK*)obj[1].ob_spec;
-	      wind_calc( 0, MOVE|CLOSE, 2, full.y, iblk->ib_wtext, 
+	      wind_calc( 0, MOVE|CLOSE, 2, full.g_y, iblk->ib_wtext, 
 			 iblk->ib_hicon + iblk->ib_htext, &x, &y, &w, &h );
 /*	      wind_set( icn_whandle, WF_NAME, "NEWDESK", (BYTE*)0 );	*/
 	      wind_set( icn_whandle, WF_BEVENT, 0x1, 0, 0, 0 );	  
@@ -529,14 +497,16 @@ hx_1:	  strcpy( wildext, buffer );
 	      wind_set( icn_whandle, WF_BOTTOM, 0, 0, 0, 0 );
 	      wind_get( icn_whandle, WF_WORKXYWH, &obj->ob_x, &obj->ob_y, &obj->ob_width,
 		        &obj->ob_height );
-/*      form_dial( 2, obj->ob_x, obj->ob_y, 1, 1, full.x, full.y, full.w, full.h );*/
-	      shel_write( 11, 0, 0, (BYTE*)0, (BYTE*)0 );
+/*      form_dial( 2, obj->ob_x, obj->ob_y, 1, 1, full.g_x, full.g_y, full.g_w,
+			 full.g_h );*/
+	      shel_write( 11, 0, 0, 0L, 0L );
 	      return; 	
 	    }
 	  }
 
 	  form_alert( 1, "[1][ Failed to put newdesk | to sleep! ][ OK ]" ); 	
 	}
+#endif /* OBSOLETE_CODE */
 }
 
 
@@ -557,7 +527,7 @@ foption( win )
 	xinf_sset( obj, OPTNAME, buf2 );
 	if ( fmdodraw( FILEOPTI, 0 ) == OPTOK )
 	{
-	  inf_sget( obj, OPTNAME, buffer );
+	  inf_sget( (LONG) obj, OPTNAME, buffer );
 	  unfmt_str( buffer, buf2 );
 	  if ( !buf2[0] )
 	    strcpy( getall, buf2 );
@@ -632,12 +602,12 @@ do_scroll( msgbuff )
 do_opt( msgbuff )
 	WORD	msgbuff;
 {
-	REG OBJECT	*obj;
 	WORD		ret,button,handle;
 	BYTE		buffer[16];
 	BYTE		*str;
-	LONG		lsize;
 	BYTE		*afile;
+
+	ret = 0;	/* cjg 03/03/93 */
 
 	switch( msgbuff )
 	{
@@ -682,13 +652,13 @@ opt1:	      ins_icons();
 	    path1[0] = ( isdrive() & 0x04 ) ? 'C' : 'A';
 	    strcpy( &infpath[3], buffer );
  	
-	    fsel_exinput( path1, buffer, &button, get_fstring( SINF) );
+	    fsel_exinput( (LONG)path1,(LONG)buffer, &button, get_fstring( SINF) );
 
 	    if ( button )
 	    {
 	      desk_mice( HOURGLASS );
 	      rep_path( buffer, path1 );
-	      handle = Fopen( path1, 0x00 );
+	      handle = ( WORD )Fopen( path1, 0x00 );
 	      if ( handle > 0 )
 	      {
 		Fsetdta( &dtabuf );
@@ -701,7 +671,7 @@ opt1:	      ins_icons();
 		  {			/* copy to the aes buffer */
 	            shel_put( afile, (UWORD)(dtabuf.dirfile.d_size) );	
 	    	    d_exit = L_READINF;
-		    wait_msg( -1 );
+		    wait_msg( -1, (OBJECT *) 0L );
 		    strcpy( path1, inf_path );	/* new inf path	*/
 		  }
 		  else
@@ -731,7 +701,7 @@ opt1:	      ins_icons();
 	    path1[0] = ( isdrive() & 0x04 ) ? 'C' : 'A';
 	    strcpy( &infpath[3], buffer );
  	
-	    fsel_exinput( path1, buffer, &button, get_fstring( SAVEINF ) );
+	    fsel_exinput((LONG)path1,(LONG)buffer, &button, get_fstring( SAVEINF ) );
 
 	    if ( button )
 	    {
@@ -742,12 +712,12 @@ opt1:	      ins_icons();
 	    break;
 
 	  case PRINTITE:		/* print screen		*/
-	    if ( !( menu_addr[PRINTITE].ob_states & DISABLED ) )
+	    if ( !( menu_addr[PRINTITE].ob_state & DISABLED ) )
 	    {
 	      if ( do1_alert( PRINTTOP ) == 1 )
 	      {
 	        desk_mice( HOURGLASS );
-	        v_hardcopy();
+	        d_v_hardcopy();
 	        desk_mice( ARROW );
 	      }
 	    }
@@ -845,7 +815,7 @@ v_4:
 
 /*	Do the file menu	*/
 
-	WORD
+	VOID
 do_file( msgbuff )
 	WORD	msgbuff;
 {
@@ -856,8 +826,12 @@ do_file( msgbuff )
 	BYTE		buf2[14];
 	BYTE		*str;
 	BYTE		*str1;
+	WORD		topwicon;
 
 	win = get_top();
+
+	if (win)			/* is top window iconified? */
+	  topwicon = win->w_iconified;	/* +++ HMK 5/5/93 */
 
 	switch( msgbuff )
 	{
@@ -870,17 +844,18 @@ do_file( msgbuff )
 	    break;
 
 	  case SHOWITEM:
-	    show_item( );
+	    if (!all_icontop)
+		    show_item( );
 	    break;
 
 	  case SEAMENU:		/* search file menu	*/
-	    if ( ( x_status ) || ( w_gfirst() ) )
+	    if (!all_icontop && ( ( x_status ) || ( w_gfirst() ) ))
 	    {
 	      obj = get_tree( SEAFILE );
-	      inf_sset( obj, SFILE, Nostr );
+	      inf_sset( (LONG)obj, SFILE, Nostr );
 	      if ( fmdodraw( SEAFILE, SFILE ) == SEAOK )
 	      {
-	        inf_sget( obj, SFILE, buffer );
+	        inf_sget( (LONG)obj, SFILE, buffer );
 	        unfmt_str( buffer, buf2 );
 	        if ( buf2[0] )
 	          sea_file( buf2 );
@@ -890,7 +865,7 @@ do_file( msgbuff )
 	    break;
 
 	  case DELMENU:
-	    if ( !( menu_addr[DELMENU].ob_states & DISABLED ) )
+	    if ( !( menu_addr[DELMENU].ob_state & DISABLED ) )
 	    {
 	      if ( x_status )
 	      {
@@ -913,29 +888,32 @@ do_file( msgbuff )
 	    break;
 
 	  case NEWFITEM:
-	    if ( win )
+	    if ( win && !topwicon && !all_icontop)
 	      newfolder( win );	  	
 	    break;
 		
 	  case CLSFITEM:
-	    if ( win )
+	    if ( win && !topwicon && !all_icontop)
 	      close_path( win );	/* close one path	*/
 	    break;
 		
 	  case CLSWITEM:		/* close the top window	*/
-	    close_top();
+	    if (!all_icontop)
+	    	close_top();
 	    break;
 
 	  case BOTTOP:			/* bring bot win to top	*/
-	    bottop();
+	    if (!all_icontop)
+		    bottop();
 	    break;
 
 	  case SELALL:
-	    sel_all();
+	    if (!all_icontop)
+		    sel_all();
 	    break;
 
 	  case EXTMENU:
-	    if ( win )
+	    if ( win && !topwicon && !all_icontop)
 	      foption( win );
 
 	    break;
@@ -998,13 +976,14 @@ hd_menu( msgbuff )
 	    break; 	
 	}
 
-	menu_tnormal( menu_addr, msgbuff[3], 1 );
+	menu_tnormal( (LONG)menu_addr, msgbuff[3], 1 );
 }
 
 
+#ifdef OBSOLETE_CODE
 /*	Handle the special sleep window	*/ 
 
-	WORD
+	VOID
 hd_wicon( msgbuff )
 	WORD	msgbuff[];
 {
@@ -1020,14 +999,14 @@ hd_wicon( msgbuff )
 	    break;
 	
 	  case WM_TOPPED:
-	    shel_write( 11, 1, 0, (BYTE*)0, (BYTE*)0 );
+	    shel_write( 11, 1, 0, 0L, 0L );
 	    wind_close( msgbuff[3] );
 	    wind_delete( msgbuff[3] );	
 	    icn_whandle = -1;	
 	    d_exit = L_WAKEUP;
 	    break;
 	
-	  case WM_CLOSED:
+	  case WM_CLOSE:
 	    d_exit = L_EXIT;
 	    break;
 
@@ -1038,34 +1017,40 @@ hd_wicon( msgbuff )
 		      &obj->ob_height );   	
 	}
 }
+#endif /* OBSOLETE_CODE */
 
 
 
 /*	Handle all the different message	*/
 
-	WORD
+	VOID
 hd_window( msgbuff )
 	REG WORD	msgbuff[];
 {
 	REG WORD	handle;
-	REG WINDOW	*win;	
+	REG WINDOW	*win, *win2;	
 	REG OBJECT	*obj;
-	WORD		shrink,x,y,w,h,dodraw;
+	WORD		shrink,x,dodraw;
 	GRECT		pt,px;
 	GRECT		*pc;
 
+#ifdef OBSOLETE_CODE
 	if ( ( icn_whandle != -1 ) && ( msgbuff[3] == icn_whandle ) )
 	{
 	  hd_wicon( msgbuff );
 	  return;
 	}
+#endif /* OBSOLETE_CODE */
 
-	if ( !( win = get_win( msgbuff[3] ) ) )
+	if ( msgbuff[0] != AP_DRAGNDROP && !( win = get_win( msgbuff[3] ) ) )
 	    return;		/* illegal window handle */
 
-	obj = win->w_obj;
+	if (win)
+	  obj = win->w_obj;
+	else
+	  obj = 0;
 	handle = msgbuff[3];
-	pc = &msgbuff[4];	/* pc == msgbuff[4,5,6,7]	*/
+	pc = ( GRECT *)&msgbuff[4];	/* pc == msgbuff[4,5,6,7]	*/
 
 	wind_update(1);
 
@@ -1083,11 +1068,34 @@ hd_window( msgbuff )
 	      if ( winhead != win )	/* if not already on top in my list */
 	        clr_allwin();
 	      wind_set( handle, WF_TOP, 0, 0, 0, 0 );
-	      make_top( win );
-
+	      if (handle == winpd[MAXWIN].w_id)
+			all_icontop = TRUE;
+	      else {
+			all_icontop = FALSE;
+		      	make_top( win );
+	      }
+	      /* fall through */
+	    case WM_ONTOP:
+	      desk_mice( M_ON );
+	      desk_mice( ARROW );
+	      v_show_c( 0 );	/* really make sure the mouse is on */
 	      break;
 
-	    case WM_CLOSED:		/* close one path	*/
+	    case WM_BOTTOMED:
+	      clr_allwin();
+	      wind_set( handle, WF_BOTTOM, 0, 0, 0, 0);
+	      win2 = w_gfirst();
+	      if (win2 == win)
+	      {
+		win = w_gnext();
+		if (win)
+			make_top(win);
+		else if (win_alliconified)
+			all_icontop = TRUE;
+	      }
+	      break;
+	      
+	    case WM_CLOSE:		/* close one path	*/
 	      close_path( win );
               break;
 
@@ -1104,72 +1112,108 @@ hd_window( msgbuff )
 	      break;
 
 	    case WM_MOVED:		/* set the current x,y,w,h	*/
-	      do_xyfix( &msgbuff[4] );
-	      wind_set( handle, WF_CURRXYWH, msgbuff[4], msgbuff[5], 
-			msgbuff[6], msgbuff[7] );
+	      if (!win->w_iconified) {
+		      do_xyfix( (GRECT *)&msgbuff[4] );
+		      wind_set( handle, WF_CURRXYWH, msgbuff[4], msgbuff[5], 
+				msgbuff[6], msgbuff[7] );
 
 					/* set the position offset	*/
-	      obj[0].ob_x += msgbuff[4] - win->w_sizes.x;
-	      obj[0].ob_y += msgbuff[5] - win->w_sizes.y;
-	      rc_copy( pc, &win->w_sizes );
+		      obj[0].ob_x += msgbuff[4] - win->w_sizes.g_x;
+		      obj[0].ob_y += msgbuff[5] - win->w_sizes.g_y;
 
-	      wind_get( handle, WF_WORKXYWH, &msgbuff[4], &msgbuff[5], 
-			&msgbuff[6], &msgbuff[7] );
+		      rc_copy( (WORD *)pc, (WORD *)&win->w_sizes );
+		      rc_copy( (WORD *)pc, (WORD *)&win->w_normsizes );
 
-	      rc_copy( pc, &win->w_work );
-	      break;	
-	
+		      wind_get( handle, WF_WORKXYWH, &msgbuff[4], &msgbuff[5], 
+				&msgbuff[6], &msgbuff[7] );
+
+	      	     rc_copy( (WORD *)pc, (WORD *)&win->w_work );
+	      } else { /* when window is iconified, we do other stuff */
+		       /* since now win->w_icnobj is drawn instead of */
+		       /* win->w_obj.				      */
+		      wind_set( handle, WF_CURRXYWH, msgbuff[4], msgbuff[5], 
+				msgbuff[6], msgbuff[7] );
+		      rc_copy( (WORD *)pc, (WORD *)&win->w_sizes );
+	     	      	
+		      wind_get( handle, WF_WORKXYWH, &msgbuff[4], &msgbuff[5], 
+				&msgbuff[6], &msgbuff[7] );
+
+	      	      rc_copy( (WORD *)pc, (WORD *)&win->w_work );
+		      win->w_icnobj[0].ob_x = msgbuff[4];
+		      win->w_icnobj[0].ob_y = msgbuff[5];
+
+	      }
+	      break;
+
+	    case WM_ICONIFIED:		/* make icon window */
+	      iconify_window(handle, pc);
+	      break;
+		
+	    case WM_UNICONIFIED: /* bring window back to its original state */
+	      if (handle == winpd[MAXWIN].w_id)
+		      alluniconify_windows(handle, pc);
+	      else
+		      uniconify_window(handle, pc);
+	      break;
+
+	    case WM_ICONIFYALL:		/* iconify all windows */
+	      alliconify_windows(handle, pc);
+	      break;
+
 	    case WM_FULLED:
 	      wind_get( handle, WF_CURRXYWH, &msgbuff[4], &msgbuff[5],
 	                &msgbuff[6], &msgbuff[7] );
 
 					/* already in full size		*/
-	      if ( rc_equal( &msgbuff[4], &full ) )
+	      if ( rc_equal( (WORD *)&msgbuff[4], (WORD *)&full ) )
 	      {				/* so shrink it			*/
 	        wind_get( handle, WF_PREVXYWH, &msgbuff[4], &msgbuff[5],
 	                &msgbuff[6], &msgbuff[7] );
-		form_dial( 2, pc->x, pc->y, pc->w, pc->h,
-			      full.x, full.y, full.w, full.h );	 
+		form_dial( 2, pc->g_x, pc->g_y, pc->g_w, pc->g_h,
+			      full.g_x, full.g_y, full.g_w, full.g_h );	 
 	      }
 	      else
 	      {
-	        rc_copy( &full, pc );	/* calculate the center point	*/
-		rc_copy( &win->w_sizes, &pt );
+	        rc_copy( (WORD *)&full,(WORD *)pc );	/* calculate the center point	*/
+		rc_copy( (WORD *)&win->w_sizes,(WORD *) &pt );
 	        rc_center( &pt, &pt );	
 					/* form grow box		*/
-		form_dial( 1, pt.x, pt.y, pt.w, pt.h, pc->x, pc->y, pc->w, pc->h );	 
+		form_dial( 1, pt.g_x, pt.g_y, pt.g_w, pt.g_h, pc->g_x,
+			 pc->g_y, pc->g_w, pc->g_h );	 
 	      }
 	
             case WM_SIZED:
-	      do_xyfix( &msgbuff[4] );
+	      do_xyfix( (GRECT *)&msgbuff[4] );
 	      wind_set( handle, WF_CURRXYWH, msgbuff[4], msgbuff[5], 
 			msgbuff[6], msgbuff[7] );
 
-	      wind_get( handle, WF_PREVXYWH, &px.x, &px.y, &px.w, &px.h );	      	
+	      wind_get( handle, WF_PREVXYWH, &px.g_x, &px.g_y, &px.g_w,
+		 &px.g_h );	      	
 		
 	      dodraw = FALSE;
 				/* if same x and y the AES will not	*/
 				/* send redraw message 			*/
 				/* so we have to do it our own		*/		
-	      if ( ( msgbuff[4] == px.x ) && ( msgbuff[5] == px.y ) )
+	      if ( ( msgbuff[4] == px.g_x ) && ( msgbuff[5] == px.g_y ) )
 		dodraw = TRUE;
 
-	      rc_copy( pc, &win->w_sizes );
+	      rc_copy( (WORD *)pc, (WORD *)&win->w_sizes );
+	      rc_copy( (WORD *)pc, (WORD *)&win->w_normsizes );
 
       	      wind_get( handle, WF_WORKXYWH, &obj->ob_x, &obj->ob_y,
 			&obj->ob_width, &obj->ob_height );
 
 	      shrink = FALSE;
 
-	      if ( ( obj->ob_width < win->w_work.w ) &&
-		   ( obj->ob_height <= win->w_work.h ) )
+	      if ( ( obj->ob_width < win->w_work.g_w ) &&
+		   ( obj->ob_height <= win->w_work.g_h ) )
 		shrink = TRUE;
 
-	      if ( ( obj->ob_height < win->w_work.h ) &&
-		   ( obj->ob_width <= win->w_work.w ) )
+	      if ( ( obj->ob_height < win->w_work.g_h ) &&
+		   ( obj->ob_width <= win->w_work.g_w ) )
 		shrink = TRUE;
  
-	      rc_copy( &obj->ob_x, &win->w_work );	
+	      rc_copy( (WORD *)&obj->ob_x, (WORD *)&win->w_work );	
 
 	      ch_path( win );
 
@@ -1189,6 +1233,11 @@ hd_window( msgbuff )
 					
 	      break;
 			  	
+	    case AP_DRAGNDROP:
+	      wind_update(0);
+	      rec_ddmsg( msgbuff );
+	      break;
+
 	    default:
 	      break;
 	}
@@ -1225,11 +1274,7 @@ hd_msg( msgbuff )
 	    if ( msgbuff[3] )
 	      d_exit = L_CHGRES;
 	    else
-#if 0
-	      form_alert( 1, "[1][ Resolution change failed! ][ OK ]" );
-#else
 	      do1_alert( NORESCHG ); /* ++ERS 12/15/92 */
-#endif
 	    break;
 #if 0
 	  case DK_INFLOAD:	/* read inf file */
@@ -1265,7 +1310,7 @@ hd_msg( msgbuff )
 /*	Handle all the events		*/
 
 	VOID
-actions( )
+actions( VOID )
 {
 	WORD	event,kstate,kreturn,button,clicks;
 	WORD	mx,my;
@@ -1281,14 +1326,14 @@ actions( )
 	  event = evnt_multi( MU_MESAG|MU_BUTTON|MU_KEYBD,2,1,1,
 			      0,0,0,0,0,
 			      0,0,0,0,0,
-			      msgbuff,	/* mesaage buffer	*/
+			      (LONG)msgbuff,	/* mesaage buffer	*/
 			      0,0,	/* timer counter	*/
 			      &mx,&my,
 			      &button,
 			      &kstate,
 			      &kreturn,
 			      &clicks );
-	
+
 	/* Don't change the following order, the wind_update call is selective */
 
 	  if ( event & MU_MESAG )
@@ -1300,14 +1345,20 @@ actions( )
 
 	  if ( event & MU_BUTTON )
 	  {
+#ifdef OBSOLETE_CODE
 	    if ( ( icn_whandle != -1 ) && ( clicks > 1 ) )
 	    {	
 	      msgbuff[0] = WM_TOPPED;
 	      msgbuff[3] = icn_whandle;	 	
 	      hd_wicon( msgbuff );	
 	    }
-	    else
+	    else {
+	      Debug1("NEWDESK: actions: button event\r\n");
 	      hd_button( clicks, kstate, mx, my );
+	    }
+#else
+	      hd_button( clicks, kstate, mx, my );
+#endif
 	  }
 
 	  if ( event & MU_KEYBD )
@@ -1324,30 +1375,28 @@ actions( )
 /*	Find out available memory	*/
 
 	LONG
-av_mem()
+av_mem( VOID )
 {
-#if 0
-	REG BYTE	*start;
+  if (!d_multi) {
+	BYTE		*start;
 	REG BYTE	*addr;
 	REG BYTE	**new;
 	LONG		total,size;
 	
-	total = 0;
+	total = 0L;
 	start = (BYTE*)0;
+	new = &start;
 
 	while( TRUE )
 	{
 	  size = Mxalloc( 0xFFFFFFFFL, 3 );
-	  if ( size >= 4 )
+	  if ( size >= 4L )
 	  {
-	    addr = Mxalloc( size, 3 );
+	    addr = (BYTE *)Mxalloc( size, 3 );
 	    total += size;
-	    if ( !start )
-	      start = addr;
-	    else
-	      *new = addr;
+	    *new = addr;
 
-	    new = addr;	    
+	    new = (BYTE **)addr;
 	  }
 	  else
 	  {
@@ -1359,21 +1408,21 @@ av_mem()
 
 	if ( start )
 	{
-	  new = start;
+	  new = (BYTE **)start;
 
 	  while( new )
 	  {
 	    addr = *new;
 	    Mfree( new );
-	    new = addr;	
+	    new = (BYTE **)addr;	
 	  }
 	}
 
 	return( total );
-#else
-/* do this the polite way under MultiTOS, i.e. ask U:\PROC how much
- * memory is free
- */
+  } else {
+  	/* do this the polite way under MultiTOS, i.e. ask U:\PROC how much
+	 * memory is free
+	 */
 	LONG meminfo[4];
 	BYTE oldpath[128];
 	WORD olddrv;
@@ -1389,13 +1438,13 @@ av_mem()
 	Dsetpath(oldpath);	/* restore old path for U: */
 	Dsetdrv(olddrv);	/* restore old drive */
 	return meminfo[0] * meminfo[2];
-#endif
+  }
 }
 
 #if 0
 /*	Find out available memory	*/
-
-av_desk()
+	VOID
+av_desk( VOID )
 {
 	REG OBJECT	*obj;
 	REG LONG	f;
@@ -1447,7 +1496,7 @@ av_desk()
 	app = (APP*)0;
 	which = SDDOWN;
 
- 	f = 0;
+ 	f = 0L;
 	dr_dial_w( SSYSTEM, FALSE );		/* save the string	*/
 	goto ad_2;
 

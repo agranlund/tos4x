@@ -1,5 +1,4 @@
 /*	GEMLIB.H		9/22/92				D.Mui	*/
-
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
 *	Copyright (C) 1992 
@@ -8,6 +7,10 @@
 *	-----------------------------------------------------------
 */	
 						
+#ifndef _GEMLIB_H_
+#define _GEMLIB_H_
+
+#include "obdefs.h"			/* For GRECT stuff */
 #define SAVE_ATARI 128		/* Atari specific bytes in DESKTOP.INF file	*/
 #define SIZE_AFILE 4192		/* size of DESKTOP.INF file	*/
 
@@ -21,10 +24,126 @@
 #define MU_TIMER 	0x0020
 #define MU_XBUTTON	0x0040
 
+/* keyboard states	*/
+#define K_RSHIFT 0x0001
+#define K_LSHIFT 0x0002
+#define K_CTRL   0x0004
+#define K_ALT    0x0008
+
+/*	FORM Manager Definitions					*/
+						/* Form flags		*/
+#define FMD_START  0
+#define FMD_GROW   1
+#define FMD_SHRINK 2
+#define FMD_FINISH 3
+
+/*	RESOURCE Manager Definitions					*/
+						/* data structure types */
+#define R_TREE     0
+#define R_OBJECT   1
+#define R_TEDINFO  2
+#define R_ICONBLK  3
+#define R_BITBLK   4
+#define R_STRING   5		/* gets pointer to free strings	*/
+#define R_IMAGEDATA 6		/* gets pointer to free images	*/
+#define R_OBSPEC   7
+#define R_TEPTEXT  8		/* sub ptrs in TEDINFO	*/
+#define R_TEPTMPLT 9
+#define R_TEPVALID 10
+#define R_IBPMASK  11		/* sub ptrs in ICONBLK	*/
+#define R_IBPDATA  12
+#define R_IBPTEXT  13
+#define R_BIPDATA  14		/* sub ptrs in BITBLK	*/
+#define R_FRSTR    15		/* gets addr of ptr to free strings	*/
+#define R_FRIMG    16		/* gets addr of ptr to free images	*/
+
+/*	WINDOW Manager Definitions.					*/
+						/* Window Attributes	*/
+#define NAME    0x0001
+#define CLOSER  0x0002
+#define FULLER  0x0004
+#define MOVER   0x0008
+#define INFO    0x0010
+#define SIZER   0x0020
+#define UPARROW 0x0040
+#define DNARROW 0x0080
+#define VSLIDE  0x0100
+#define LFARROW 0x0200
+#define RTARROW 0x0400
+#define HSLIDE  0x0800
+#define SMALLER 0x4000		/* changed from 1000 to 4000 because of PC GEM*/
+						/* wind_create flags	*/
+#define WC_BORDER 	0
+#define WC_WORK   	1
+						/* wind_get flags	*/
+#define WF_KIND		1
+#define WF_NAME		2
+#define WF_INFO		3
+#define WF_WORKXYWH	4
+#define WF_CURRXYWH	5
+#define WF_PREVXYWH	6
+#define WF_FULLXYWH	7
+#define WF_HSLIDE	8
+#define WF_VSLIDE	9
+#define WF_TOP      	10
+#define WF_FIRSTXYWH 	11
+#define WF_NEXTXYWH 	12
+#define WF_RESVD   	13
+#define WF_NEWDESK 	14
+#define WF_HSLSIZE   	15
+#define WF_VSLSIZE   	16
+#define WF_SCREEN   	17
+/* window color settings added 900227 - kbad */
+#define WF_COLOR 	18	/* set window element by handle */
+#define WF_DCOLOR 	19	/* set default element */
+#define	WF_OWNER	20
+
+#define WF_BEVENT	24
+#define WF_BOTTOM	25
+#define WF_ICONIFY	26
+#define WF_UNICONIFY	27
+#define WF_UNICONIFYXYWH 28
+#define WF_ICONSLOT	29
+#define WF_TOOLBAR	30
+#define WF_FTOOLBAR	31
+#define	WF_NTOOLBAR	32
+
+						/* update flags		*/
+#define	END_UPDATE 0
+#define	BEG_UPDATE 1
+#define	END_MCTRL  2
+#define	BEG_MCTRL  3
+
+/*	GRAPHICS Manager Definitions					*/
+						/* Mouse Forms		*/
+#define	ARROW	    0
+#define	TEXT_CRSR   1
+#define	HOURGLASS   2
+#define	POINT_HAND  3
+#define	FLAT_HAND   4
+#define	THIN_CROSS  5
+#define	THICK_CROSS 6
+#define	OUTLN_CROSS 7
+#define	USER_DEF  	255
+#define M_OFF     	256
+#define M_ON      	257
+#define M_RESTORE	259	
+
 #define AI_NTEXT	0
 #define AI_STEXT	1
 #define AI_E1		2
 #define AI_LANG		3
+#define AI_E2		4
+#define AI_E3		5
+#define AI_E4		6
+#define AI_RES1		7
+#define AI_MOUSE	8
+#define AI_MENU		9
+#define AI_SHW1		10
+#define AI_WIND		11
+#define AI_MSG		12
+#define AI_OBJ		13
+#define AI_FORM		14
 
 #define	SHADOW	2		/* thickness of drop shadow in pixels */
 
@@ -103,7 +222,12 @@ typedef struct rstree
 #define RIGHT	0x0004
 #define BOTTOM	0x0008
 
+#ifdef MNBAR
+#define	MAXOBJ	21		/* maximum number of objects in a window */
+#else
 #define	MAXOBJ	20		/* maximum number of objects in a window */
+#endif
+
 #define	NUMRECT	80		/* # RLISTs per block of memory allocated */
 #define	NUMWIN	8		/* # window structures per block of memory */
 #define	HASHSIZ	8		/* size of hash table */
@@ -140,6 +264,9 @@ typedef	struct	window {
 				/* from time to time for use in phantom window */
     UWORD   handle;		/* window handle */
     UWORD   kind;		/* flag for components of window */
+    UWORD   savekind;		/* saved flags for iconified windows */
+    UWORD   iconflag;		/* if TRUE, window is iconified */
+    WORD    iconslot;		/* slot# for iconified window, used in gemctrl */
     OBJECT  *aesobj;		/* for use in AES */
     OBJECT  obj[MAXOBJ];	/* definition of each object */
     WORD    tcolor[MAXOBJ];	/* object colors if window is topped */
@@ -152,6 +279,7 @@ typedef	struct	window {
     GRECT   full;		/* coords and size when full */
     GRECT   prev;		/* previous coords and size */
     GRECT   curr;		/* current coords and size */
+    GRECT   icon;		/* coords before iconified */
     RLIST   *fxywh;		/* first rect in rectangle list */
     RLIST   *nxywh;		/* next rect in rectangle list */
 				/* slider positions and sizes are in 1-1000
@@ -171,6 +299,7 @@ typedef	struct	window {
     struct  window *wnext;	/* ptr to next WINDOW in database */
     BYTE    *drawaddr;
     WORD    w_msg[MSG_SIZE];
+    OBJECT  *ad_tools;		/* ptr to ToolBar Tree */
 } WINDOW;
 
 
@@ -194,3 +323,6 @@ THEGLO
 	UWORD	s_size;
 	BYTE	s_tail[CMDLEN];
 };
+
+#endif
+

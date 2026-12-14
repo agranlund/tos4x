@@ -1,3 +1,390 @@
+Changes made 6/15/93:
+
+gemctrl.c:
+	Made single clicks on the mover send a WM_BOTTOMED message if
+	the window is on top.
+	Made the sizer code display two lines (giving the work area and total
+	size of the window).
+desktop.c:
+	Changed fntmn_b1 and fntmn_b2 to fntmnb1 and fntmnb2, again
+	thank you DRI.
+apgsxif.c:
+	Changed cu_font_id to cu_fntid to avoid conflicts thanks to
+	DRI's brain dead linker.
+
+Changes made 6/14/93:
+
+desk*.rsc:
+	Updated resources as need for Hans-Martin's and Cary's changes.
+*.*:
+	Merged Hans-Martin's and Cary's changes (selectable fonts in
+	desktop windows, tool-bars, scrollable drop-down menus, better
+	iconification stuff, etc.)
+
+Changes made 6/11/93:
+
+deskbutt.c:
+	Added wind_update() protection around some of the redrawing stuff.	
+gemfslib.c:
+	Found a work-around for the Lattice optimizer bug.
+*.o:
+	Started recompiling with optimization on.
+
+Changes made 6/10/93:
+
+gemwmlib.c:
+	Made the iconify/uniconify code and the window colors changing
+	code compatible (so that when window colors are changed, iconified
+	windows are redrawn properly).
+gemcli.c:
+	Backed out the earlier ACCPATH change, since that seemed to be
+	producing strange attempts to access drive A: in single tasking
+	mode.
+
+Changes made 6/9/93:
+
+geminit.c:
+	Created a new MiNT device, AES_BIOS, which will manage BIOS I/O
+	for GEM applications. Now, if an application (such as the desktop)
+	makes a Bconin() call, it gets its key from the evnt_keybd() buffer.
+	This fixes contention between the AES and clients for keyboard
+	events, and fixes the slow response of the UNDO key during
+	desktop operations (for example).  
+gem*.c:
+	Began to replace "trap" calls with appropriate osbind macros,
+	both to improve readability and to make it easier to find
+	dependence on OS calls.
+
+Changes made 6/8/93:
+
+gemqueue.c:
+	Restored the "redraw message" optimization.
+deskact.c:
+	In bld_par(), provide quoting for any files containing spaces
+	or starting with single quotes.
+gemcli.c:
+	Look for accessories along ACCPATH *first*, as this allows
+	a different set of accessories to be used for MultiTOS versus
+	plain TOS.
+gemshlib.c:
+	Fixed a bug in the environment code (it would try to write
+	to some static data; for ROMs, this is bad news :-( ).
+gemctrl.c, gemmnlib.c:
+	Have the screen manager send only process id's to the AES,
+	not process structures; this prevents a race condition where the
+	AES can delete a process before receiving a message from SCREEN.
+gemdisp.c:
+	In pdterm(), notice if the shell has exited and mark shellpd
+	invalid if so.
+
+Changes made 6/4/93:
+
+geminit.c:
+	Created the AES_MT device only once (we only need it created once!)
+
+Changes made 6/1/93:
+
+gemwmlib.c:
+	Fixed the _DDD drawing code so that the _DDD cookie works
+	as documented.
+
+Changes made 5/24/93:
+
+geminit.c:
+	Allowed the mouse to be displayed during the opening dialog. This
+	used to cause crashes on Falcons; in fact the problem was in MiNT
+	(which was trying to be too clever about logical screen addresses)
+	and not in the AES.
+gemmnlib.c, gemshlib.c:
+	Fixed a bug which would cause the desktop to hang in
+	single tasking mode after coming back from executing a program
+	(if no windows were open, then the screen manager would become
+	the keyboard owner via the phantom window, and everyone would
+	hang).
+
+Changes made 5/21/93:
+
+deskact.c:
+	Expanded the drag&drop code so that the desktop can be the
+	target of a drag & drop; in this case, either the path
+	to which things were dragged is sent back to the application,
+	or else the desktop creates a file containing the data
+	and puts an icon there for the user.
+
+Changes made 5/20/93:
+
+deskmenu.c:
+	Fixed the "window bottoming" code so that the new top window
+	gets put on top.
+
+Changes made 5/19/93:
+
+gemshlib.c:
+	Fixed the resolution change code so that if res. change fails,
+	we're not stuck in an intermediate state (it used to be that if
+	you tried to switch to a resolution and failed, you could never
+	switch to that resolution until after you'd successfully changed
+	to a third resolution.
+deskwin.c:
+	Fixed an "off by one" bug in the code for blitting window
+	rectangles, which could sometimes cause a crash if a window
+	was partly off-screen.
+gemshlib.c:
+	Fixed shel_put so that when a new, smaller buffer is written
+	(e.g. when a smaller desktop.inf is read in) then the buffer
+	size is set to the new size.
+
+Changes made 5/18/93:
+
+gemwmlib.c:
+	Fixed the slider code so that the same algorithm is used for
+	slider sizes when creating a window and when doing wind_set on
+	it (the former case didn't use to check for sliders smaller than
+	gl_hbox).
+
+Changes made 5/14/93:
+
+deskdisk.c:
+	Made the desktop disk copy/format box use window part colors
+	(gets rid of some annoying interlace flicker in most modes).
+gemfslib.c:
+	Made the file selector parts have the same colors as window parts.
+gemwmlib.c:
+	Used gray as the default color for window parts in >4 color modes
+	(as the window color CPX does).
+
+Changes made 5/13/93:
+
+gemoblib.c:
+	Added code to detect whether or not the VDI vr_trnfm reverses
+	pixels in 16 color pixel packed mode, so that color icons
+	will be displayed correctly for both kinds of VDI.
+deskrom.c:
+	Changed the glue file format to allow for compressed glue files.
+	Added decompression code, and wrote a new "newglue.prg" that
+	can output compressed files. Everything fits in ROM now!
+
+Changes made 5/11/93:
+
+desk*.c: ++hmk
+	Allow desktop windows to be iconified.
+gemwmlib.c: ++hmk
+	New wmset and wmget modes to iconify windows.
+gemsigna.c: ++hmk
+	More iconified window support.
+gemctrl.c: ++hmk
+	Window manager support for iconified windows.
+gemoblib.c: ++hmk
+	Fixed the drawing of text inside 3D boxes.
+gem*.rsc:
+	Made all the alert boxes use color icons, instead of black and
+	white images.
+
+Changes made 5/07/93:
+
+gemfmalt.c:
+	Calculated icon height and width based on the real height and
+	width of icons, instead of hard-coding it to 4.
+
+Changes made 5/06/93:
+
+desk*.rsc:
+	Added memory limit popup to the "Install Application" dialog.
+	Went through and cleaned up the resource files to make sure
+	they all agreed (they had drifted out of sync).
+
+Changes made 5/05/93:
+
+deskdefi.h,deskapp.c,deskinf.c:
+	Added memory limits to the application structure.
+desk*.rsc,desktop.c:
+	Made the "Desktop info..." dialog box report the TOS or MultiTOS
+	version number.
+
+Changes made 5/04/93:
+
+deskwin.c:
+	Bug fix in do_blit: windows weren't blitted left properly,
+	because of a typo.
+gemwmlib.c:
+	Fixed the bottom window bar to look OK when there are arrows but
+	no slider.
+gemaplib.c:
+	Extended appl_getinfo to return lots more stuff about the OS.
+
+Changes made 5/03/93:
+
+deskmenu.c:
+	Used the XBIOS keyboard tables for determining control and alternate
+	key presses, rather than hard-coding tables into the desktop.
+deskmenu.c:
+	The desktop now forces the mouse to be on and in an arrow shape
+	whenever one of its windows is on top.
+
+Changes made 4/30/93:
+
+gemoblib.c:
+	Made the color icon code allocate 1 big block of memory instead of
+	lots of small ones (a big win with memory protection).
+gem*.rsc:
+	Fixed the critical error alerts so that the "Cancel" button
+	always appears on the right, like all our other alerts do.
+desk*.inf:
+	Made TT medium the default resolution instead of ST high.
+
+Changes made 4/29/93:
+
+mn_menu.c: ++cjg
+	Fixed the calculation for finding maximum menu height.
+gembind.c: ++cjg
+	Allow the "About..." menu item to be manipulated with menu_text
+	and menu_ienable.
+gemflag.c,gemsigna.c: ++cjg
+	Fixed a problem with wind_update(BEG_MCTRL) (if the mouse entered
+	the menu bar the AES would still send a message to the screen
+	manager, even though someone else had mouse control).
+gemctrl.c,gemmnlib.c: ++hmk
+	Fixed up menu_bar call so that applications can disable (i.e.
+	remove) their menus under MultiTOS.
+gemdisp.c:
+	Send a WM_ONTOP message to the application which is put on top
+	after a swap_next() operation (e.g. if another application
+	exits).
+gemctrl.c:
+	Made it possible to select an application from the desk menu
+	even if it is not responding to WM_TOPPED messages.
+gemwmlib.c:
+	Fixed the WF_BOTTOM code so that setting a window to the bottom
+	forces a redraw of all window parts, not just the name.
+gemshlib.c:
+	Added a check so that accessories can only be launched from the
+	desktop in single-tasking mode.
+desk*.inf:
+	Added the '#A ' line needed to get accessory launching.
+gemwmlib.c:
+	Made changing the default window colors also change the colors
+	of existing windows (as long as those existing windows were
+	using the default colors).
+
+Changes made 4/28/93:
+
+gemctrl.c:
+	Made the screen manager use objc_xfind in place of objc_find.
+deskopen.c,deskmenu.c:
+	Made the desktop iconify windows upon receipt of a WM_ICONIFIED
+	message; added iconifier gadgets to windows.
+gembind.c,gemoblib.c:
+	Provided a new objc_xfind call that does what objc_find does in
+	Falcon TOS (i.e. uses the whole object area), and made objc_find
+	look only on the insides of objects (as it did in previous TOS
+	versions).
+
+Changes made 4/23/93:
+
+desk*.rsc:
+	Updated the Help menus to reflect reality; added
+	"Clr/Home" for redraw screen, and deleted "Alt-Help"
+	and "Alt-[1..6]", which are no longer supported.
+
+Changes made 4/22/93:
+
+gemwmlib.c:
+	Added the iconifier gadget (W_SMALLER).
+gemctrl.c:
+	Made single-clicking on the name result in a TOPPED
+	message, and shift-clicking on the name give a
+	BOTTOMED message.
+windlib.h,gemlib.h,gemwmlib.c:
+	Added WM_BOTTOMED message, definition for iconifier
+	gadget, and commented out the remaining menu bar
+	gadget code.
+
+Changes made 4/21/93:
+
+aestrap.s:
+	Made waitforaes() and releaes() use a global variable for a
+	semaphore; this should save considerable system call overhead
+	(it saves two calls to Psemaphore() per trap #2 call).
+
+Changes made 4/20/93:
+
+gemevlib.c:
+	Fixed a misleading comment for ev_dclick.
+gemdisp.c:
+	Extensive changes to do non-blocking waits; now instead of sitting
+	in a loop doing Syield(), the AES does an Fselect which causes
+	it to sleep until some event occurs. To accomplish this, it installs
+	a new MiNT device (\DEV\AES_MT) which responds to mouse clicks
+	and timer events.
+
+Changes made 4/14/93:
+
+gem*.rsc:
+	Changed the "Please insert system disk..." alert to read
+	"Please insert MultiTOS disk...".
+
+Changes made 4/7/93:
+
+gemoblib.c:
+	Color icons shouldn't be XOR'd when selected!
+gemaplib.c:
+	Added wm_update() calls to ap_exit(), since appl_exit can
+	(indirectly) result in changes to the screen.
+gemfmalt.c:
+	Added wm_update(1)/wm_update(0) calls to lock the screen while
+	an alert box is displayed. Also: made all the text strings
+	TOUCHEXIT so that the box may be moved by grabbing any part of it.
+
+Changes made in March and April generally:
+
+*.[csh]:
+	EXTENSIVE changes to allow single tasking operation; too many
+	to detail here, but look for tests of the gl_multi flag.
+
+Changes made 3/10/93:
+
+deskopen.c:
+	Clean ups to make Lattice stop giving warnings.
+deskvdi.c:
+	Added some kludges to get around Lattice's "redefinition
+	of TEXT" warning (this could really be a problem, except
+	that TEXT isn't actually used in deskvdi.c).
+desksear.c:
+	Removed the commented out "desk_mice" calls.
+trap.s,makefile:
+	The functions in osbind.o already existed in trap.o, but with
+	different names. Merged those into trap.s and got rid of
+	osbind.o in the makefile.
+desktop.c,geminit.c,gemobed.c,gemoblib.c,gemrom.c:
+	Merged in Hans-Martin's loadable resource code, and his
+	bug fixes for objc_edit.
+EVERYWHERE:
+	Merged in Lattice port. Here are the notes from that:
+
+
+Moved all of stuff from gemdefs.h to gemlib.h. This means that gemdefs.h
+is no longer required. Please get rid of it and use gemlib.h
+
+Discovered that deskobde.h is nothing more than a subset of obdefs.h. 
+You should kill the deskobde.h file and use obdefs.h instead.
+
+Compiler.h and portab.h were almost identical. I merged the two files
+and compiler.h should be deleted. Use portab.h instead.
+
+
+Overview:
+
+ - gemdefs.h doesn't exist. Use gemlib.h instead.
+ - deskobde.h doesn't exist. Use obdefs.h instead.
+ - compiler.h doesn't exist. Use portab.h instead.
+
+
+
+
+do1_alert from VOID to WORD, change return value in the deskmisc.c
+removed extern func decl in pgem.h
+rm duplicate func protos from pmisc.h
+moved all of ctrlbind.c protos from pgem.h to pmisc.h
 ====================== MultiTOS 1.01 released ==================
 Changes made 3/05/93:
 
@@ -16,7 +403,7 @@ deskdisk.c:
 Changes made 3/03/93:
 
 deskgrm.rsc:
-	Changed the OK button from an indicator to an activtor (as it
+	Changed the OK button from an indicator to an activator (as it
 	is in other languages).
 
 Changes made 2/24/93:

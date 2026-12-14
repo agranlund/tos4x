@@ -5,31 +5,49 @@
 /*	Add do_cdir		1/28/88		D.Mui			*/
 /*	Use MAC to assemble	6/29/90		D.Mui			*/
 /*	Restore into C language	from 3.01	8/31/90	D.Mui		*/
+/*	Convert to Lattice C 5.51		2/17/93	C.Gee		*/
+/*	Force the use of prototypes		2/25/93 C.Gee		*/
+/*	Added dos_create() and dos_delete()     7/8/93  C.Gee		*/
+/*
+ *	Set the DESKPRG flag to compile this file for a
+ *	replacement Desktop. Clear it for making GEM.SYS
+ *
+ *	See the Defines in SOFTLOAD.H
+ */
 
-#include	<gemdos.h>
-#include 	<machine.h>
+
+#include "pgem.h"
+#include "pmisc.h"
+#include "gemdos.h"
+#include "machine.h"
+#include "softload.h"
 
 EXTERN	LONG	trap();
-EXTERN	BYTE	*r_slash();
 
 GLOBAL	WORD	DOS_AX;
+
+#if DESKPRG
+EXTERN	WORD	d_multi;
+#else
+EXTERN	WORD	gl_multi;
+#endif
 
 /*  I know what this does, but I don't
 *  know why it's supposed to do it.
 */
-	WORD
-isdrive()
+	LONG
+isdrive( VOID )
 {
 	return( dos_sdrv( dos_gdrv() ) );
 }
 
 
-	WORD
+	LONG
 dos_pexec( mode, name, tail, envr )
 	WORD	mode;
 	BYTE	*name,*tail,*envr;
 {
-	return( (WORD)trap( X_EXEC,mode,name,tail,envr ) );
+	return( trap( X_EXEC,mode,name,tail,envr ) );
 }
 	
 
@@ -41,10 +59,20 @@ pgmld( pname, ldaddr, tail, envrn )
   	LONG	length;
   	LONG	*temp;
   
-	if ( *ldaddr = trap( X_EXEC, 3, pname, tail, envrn ) )
+	if ( *ldaddr = ( LONG *)trap( X_EXEC, 3, pname, tail, envrn ) )
 	{
   	  temp = *ldaddr;		/* code+data+bss lengths */
-  	  length = temp[3] + temp[5] + temp[7] + 0x150;
+#if DESKPRG
+	  if (d_multi)
+#else
+	  if (gl_multi)
+#endif
+  	    length = temp[3] + temp[5] + temp[7] + 0x150;
+	  else
+	  {
+	    length = temp[3] + temp[5] + temp[7] + 0x1100;	/* gives 4K of stack, +256 bytes for basepage */
+	    temp[1] = temp[0] + length;		/* save top of TPA for user stack */
+	  }
 	  if ( !trap( X_MSHRINK, 0, *ldaddr, length ) )
   	    return( TRUE );
 	}
@@ -71,7 +99,7 @@ dos_sfirst(pspec, attr)
 
 
 	WORD			/* 8/31/90	*/
-dos_snext()
+dos_snext( VOID )
 {
   	REG LONG		ret;
 
@@ -85,18 +113,23 @@ dos_snext()
 }
 
 
+	WORD
+dos_create( pname, access)
+  	BYTE		*pname;
+  	WORD		access;
+{
+  	return( (WORD)trap( X_CREAT, pname, access ) );
+}
+
+
 
 	WORD
 dos_open(pname, access)
   	BYTE		*pname;
   	WORD		access;
 {
-  	LONG		ret;
-  
   	return( (WORD)trap( X_OPEN, pname, access ) );
 }
-
-
 
 	VOID
 dos_rename( old, new )
@@ -129,6 +162,14 @@ dos_write(handle, cnt, pbuffer)
 }
 
 
+	WORD			/* 7/8/93	*/
+dos_delete( pdrvpath )
+	BYTE *pdrvpath;
+{
+	return( ( WORD )trap( X_UNLINK, pdrvpath ) );
+}
+
+
 
 	LONG
 dos_lseek(handle, smode, sofst)
@@ -145,7 +186,7 @@ dos_gdir(drive, pdrvpath)
   	WORD		drive;
   	LONG		pdrvpath;
 {
- 	return( trap(X_GETDIR,pdrvpath,drive) );
+ 	return( ( WORD )trap(X_GETDIR,pdrvpath,drive) );
 }
 
 
@@ -156,28 +197,41 @@ dos_xalloc(nbytes, type)
 	WORD		type;
 {
 	LONG		ret;
-
+#if DESKPRG
+	if (!d_multi) {
+#else
+	if (!gl_multi) {
+#endif
+		type &= 0x03;
+	}
 	ret = trap( X_XMALLOC, nbytes, type );
 	Debug1( "AES Dos_xalloc " );
 	Ndebug1( nbytes );
+
 	return( ret );
 }
 
 
 	WORD
-dos_gdrv()
+dos_gdrv( VOID )
 {
-	return( trap(X_GETDRV) );
+	return( ( WORD )trap(X_GETDRV) );
 }
-
 
 /*	Set dta buffer	*/
 
-	VOID
+	WORD
 dos_dta(ldta)
 	LONG		ldta;
 {
-	return(trap(X_SETDTA,ldta));
+	return( ( WORD )trap(X_SETDTA,ldta));
+}
+
+
+	LONG
+dos_gdta( VOID )
+{
+	return( trap(X_GETDTA) );
 }
 
 
@@ -185,7 +239,7 @@ dos_dta(ldta)
 dos_close(handle)
 	WORD		handle;
 {
-	return( trap(X_CLOSE,handle) );
+	return( ( WORD )trap(X_CLOSE,handle) );
 }
 
 
@@ -193,10 +247,9 @@ dos_close(handle)
 dos_chdir(pdrvpath)
 	LONG		pdrvpath;
 {
-	LONG		ret;
-
 	return( trap( X_CHDIR, pdrvpath ) );
 }
+
 
 
 	WORD
@@ -205,11 +258,11 @@ dos_free(maddr)
 {
 	Debug7( "AES frees " );
 	Ndebug7( maddr );
-	return( trap(X_MFREE,maddr) );
+	return( ( WORD )trap(X_MFREE,maddr) );
 }
 
 
-	WORD
+	LONG
 dos_sdrv(newdrv)
 	WORD		newdrv;
 {
@@ -223,7 +276,7 @@ do_cdir( drive, path )
 	BYTE	*path;
 {
 	trap( X_SETDRV, drive );
-	return( trap( X_CHDIR, path ) );
+	return( ( WORD )trap( X_CHDIR, path ) );
 }
 
 
@@ -250,7 +303,7 @@ dos_setdir( path, mode )
 
 	if ( path[0] == '\\' )		/* at the current root	*/
 	{
-	   dos_chdir( "\\" );
+	   dos_chdir( ( LONG )"\\" );
 	   return;
 	}
 
@@ -260,19 +313,19 @@ dos_setdir( path, mode )
 	  return; 
 	
 	if ( mode )
-	  dos_chdir( &path[2] );
+	  dos_chdir( ( LONG )&path[2] );
 	else
 	{
 	  ptr = r_slash( path );
 	  if ( &path[2] == ptr )
 	  {
 	    Debug1( "Set to root\r\n" );		
-	    dos_chdir( "\\" );
+	    dos_chdir( ( LONG )"\\" );
 	  }
 	  else
 	  {
 	    *ptr = 0;
-	    dos_chdir( &path[2] );
+	    dos_chdir( ( LONG )&path[2] );
 	    *ptr = '\\';	
 	  }
 	}

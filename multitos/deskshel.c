@@ -11,23 +11,19 @@
 /*	Copyright 1989,1990 	All Rights Reserved			*/
 /************************************************************************/
 
-#include <portab.h>
-#include <deskobde.h>
-#include <deskdefi.h>
-#include <deskwin.h>
-#include <gemdefs.h>
-#include <deskusa.h>
-#include <osbind.h>
-#include <error.h>
-#include <extern.h>
+#include "portab.h"
+#include "machine.h"
+#include "obdefs.h"
+#include "deskdefi.h"
+#include "deskwin.h"
+#include "deskusa.h"
+#include "osbind.h"
+#include "error.h"
+#include "extern.h"
+#include "pdesk.h"
+#include "pmisc.h"
 
-EXTERN	BYTE	*bld_par();
-EXTERN	BYTE	*r_slash();
-EXTERN	BYTE	*g_name();
-EXTERN	APP	*app_xtype();
-EXTERN	BYTE	toupper();
-EXTERN	BYTE	*scasb();
-EXTERN	OBJECT	*get_tree();
+EXTERN	WORD	d_multi;
 EXTERN	WORD	d_exit;
 
 EXTERN	WORD	s_defdir;
@@ -36,8 +32,12 @@ EXTERN	WINDOW	*x_win;
 EXTERN	WORD	x_type;
 
 EXTERN	WORD	sh_iscart;
-EXTERN	BYTE	*strcpy();
 EXTERN	WORD	global[];
+
+EXTERN	BYTE	*lp_mid;
+EXTERN	BYTE	*lp_start;
+EXTERN	BYTE	*q_addr;
+EXTERN	UWORD	apsize;
 
 BYTE	SHPRINT[] = "SHPRINT=";
 BYTE	SHSHOW[] = "SHSHOW=";
@@ -49,7 +49,7 @@ ch_tail( command, argu, tail )
 {
 	if ( ( strlen( command ) + strlen( argu ) + 2 ) >= PATHLEN )
 	{
-	  tail[0] = 0xFF;	
+	  tail[0] = (BYTE) 0xFF;	
 /*	  tail[1] = 0;		*/
 /*	  do1_alert( FCNOMEM );	*/
 	}
@@ -73,13 +73,17 @@ show_file( file )
 	WORD	x,ret;
 	BYTE	*tail,*bptr;
 
-	shel_envrn( &bptr, SHSHOW );
-	if ( bptr )
+	shel_envrn( (LONG)&bptr, (LONG)SHSHOW );
+	if ( bptr /* && d_multi */ )
 	{
 	  if ( tail = bld_par(1,1) )
 	  {
-	    if ( !( ret = shel_write( 0, 0, 1, bptr, tail ) ) )
-	      fill_string( bptr, FTOLAUNCH );
+#if 0
+	    if ( !( ret = shel_write( 0, 0, 1,(LONG) bptr, (LONG)tail ) ) )
+	      fill_string( bptr, FTOLAUNC );/* was FTOLAUNCH, changed for LC*/
+#else
+	    ret = run_it(bptr, tail, 0, 0, 0, 0L);
+#endif
 	    free( tail );
 	    if ( ret )
 	      return;		
@@ -89,22 +93,22 @@ show_file( file )
 	menu_bar( menu_addr, FALSE );
 	v_hide_c( );
 	v_enter_cur( );	
-	vq_chcell( &d_nrows, &x );
+	vq_chcells( &d_nrows, &x );
 	d_nrows--;
 	showfile( file, FALSE );		
 	v_exit_cur( );
 	v_show_c( 0 );
 	menu_bar( menu_addr, TRUE );	
-	form_dial( FMD_FINISH, 0, 0, 0, 0, full.x, full.y, full.w, full.h );
-	wait_msg( -1 );
+	form_dial( FMD_FINISH,0,0,0,0,full.g_x,full.g_y,full.g_w,full.g_h );
+	wait_msg( -1, (OBJECT *)0L );
 }
 
 
 	VOID
 pr_setup( )
 {
-	inf_sset( get_tree( PRINTFIL ), PFILE, Nostr );
-	dr_dial_w( PRINTFIL, FALSE );
+	inf_sset( (LONG)get_tree( PRINTFIL ), PFILE, Nostr );
+	dr_dial_w( PRINTFIL, FALSE, 0 /* dummy */ );
 }
 
 
@@ -133,18 +137,24 @@ printit( str )
 {
 	BYTE	*bptr;
 
-	shel_envrn( &bptr, SHPRINT );	/* user defined print program */
-	if ( bptr )
+	shel_envrn((LONG)&bptr,(LONG)SHPRINT );	/* user defined print program */
+	if ( bptr /* && d_multi */ )
 	{
 	  if ( !m_sfirst( bptr, 0x31 ) )
 	  {
 	    if ( ch_tail( str, Nostr, comtail ) )
-	      if ( shel_write( 0, 0, 1, bptr, comtail ) )
-		return;
+#if 0
+	      if ( shel_write( 0, 0, 1,(LONG)bptr,(LONG)comtail ) )
+		return( 0 );
+#else
+	      if ( run_it(bptr, comtail, 0, 0, 0, 0L) )
+		return( 0 );
+#endif
+
 	  }
 	  else
-	    fill_string( bptr, FTOLAUNCH );			
-	}
+	    fill_string( bptr, FTOLAUNC ); /* was FTOLAUNCH, changed for LC */
+	}	
 
 	pr_setup();
 	aprint( str );
@@ -164,17 +174,20 @@ print_file( )
 
 	ret1 = build_rect( background, &pt, d_xywh[6], d_xywh[9] );
 
-	shel_envrn( &bptr, SHPRINT );
+	shel_envrn( (LONG)&bptr, (LONG)SHPRINT );
 
-	if ( bptr )
+	if ( bptr /* && d_multi */ )
 	{
 	  if ( !m_sfirst( bptr, 0x31 ) )
 	  {
 	    if ( tail = bld_par(1,1) )
 	    {
-	      if ( !( ret = shel_write( 0, 0, 1, bptr, tail ) ) )
-	        fill_string( bptr, FTOLAUNCH );
-
+#if 0
+	      if ( !( ret = shel_write( 0, 0, 1,(LONG)bptr,(LONG)tail ) ) )
+	        fill_string( bptr, FTOLAUNC); /* was FTOLAUNCH, changed LC */
+#else
+	      ret = run_it( bptr, tail, 0, 0, 0, 0L );
+#endif
 	      free( tail );	
 	      if ( ret )
 	        goto p_1;		/* Done */
@@ -236,10 +249,10 @@ launch_pref()
 	BYTE	*ptr, *progname;
 
 	obj = get_tree( DLAUNCH );
-	inf_sset( obj, RUNNAME, Nostr );
+	inf_sset( (LONG)obj, RUNNAME, Nostr );
 	if ( fmdodraw( DLAUNCH, 0 ) == LAUNCHOK )
 	{
-	  inf_sget( obj, RUNNAME, path1 );
+	  inf_sget( (LONG)obj, RUNNAME, path1 );
 	  if ( path1[0] )
 	  {
 	    graphic = ( obj[LGRAPHIC].ob_state & SELECTED ) ? TRUE : FALSE;
@@ -256,11 +269,11 @@ launch_pref()
 	    progname = path1;
 	    if ( path1[1] == ':' )
 	      path1[0] = toupper( path1[0] );
-	    else if (path1[0] != '\\') {
+ 	    else if (path1[0] != '\\') {
 /* ERS (12/8/92): if no path or drive is given, look for
  * the file in the current directory
  */
-		if (winhead && winhead->w_id != -1)
+ 		if (winhead && winhead->w_id != -1)
 		{
 		  strcpy( winhead->w_path, path2 );
 		  ptr = r_slash( path2 );
@@ -272,7 +285,7 @@ launch_pref()
 		  }
 		}
 	    }
-	    run_it( progname, comtail, graphic, s_defdir, 0 );
+	    run_it( progname, comtail, graphic, s_defdir, 0, 0L );
 	  }
 	}
 }
@@ -294,7 +307,7 @@ set_dir( path )
 	ret = TRUE;
 
 	if ( path[0] == '\\' )		/* at the current root	*/
-	  ret = Dsetpath( bckslsh );
+	  ret = (WORD) Dsetpath( bckslsh );
 	else
 	{				/* there is drive id	*/
 	  if ( path[1] == ':' )
@@ -304,11 +317,11 @@ set_dir( path )
 	      Dsetdrv( (WORD)( toupper( path[0] ) - 'A') );
 	      ptr = r_slash( path );
 	      if ( &path[2] == ptr )
-	        ret = Dsetpath( bckslsh );
+	        ret = (WORD) Dsetpath( bckslsh );
 	      else
 	      {
 	        *ptr = 0;
-	        ret = Dsetpath( &path[2] );
+	        ret = (WORD) Dsetpath( &path[2] );
 	        *ptr = '\\';	
 	      }
 	    }
@@ -333,10 +346,10 @@ exec_file( infile, win, item, intail )
 {
 	REG APP	*app;
 	WORD	type,install,graphic,code;
-	WORD	dofull,setdir,which,id;		
+	WORD	dofull,setdir,which;		
 	OBJECT	*obj;
 	BYTE	*tail,*file,*newtail;
-	BYTE	*bptr;
+	LONG	limit;
 
 	app = app_xtype( infile, &install );
 	type = app->a_type;
@@ -360,11 +373,13 @@ exec_file( infile, win, item, intail )
 	{
 	  dofull = ( app->a_pref & 0x2 ) ? TRUE : FALSE; 
 	  setdir = ( app->a_pref & 0x1 ) ? TRUE : FALSE;
+	  limit = app->a_limit;
 	}
 	else
 	{
 	  dofull = s_fullpath;
 	  setdir = s_defdir;
+	  limit = 0;
 	}
 
 	newtail = (BYTE*)0;
@@ -403,9 +418,7 @@ exec_file( infile, win, item, intail )
 	  case ACCESSORY:		/* run an accessory	*/
 	    code = 3;
 	    break;
-/*	    shel_write( 3, 0, 0, file, Nostr ); 	*/
-	    return;
-		
+                      		
 	  case TTP:		/* TOS takes parameter	*/
 	    graphic = FALSE;
 
@@ -416,12 +429,12 @@ exec_file( infile, win, item, intail )
 	    obj = get_tree( ADOPENAP );
 	    tail = g_name( file );
 	    xinf_sset( obj, APPLNAME, tail );
-	    inf_sset( obj, APPLPARM, app->a_argu );
+	    inf_sset( (LONG)obj, APPLPARM, app->a_argu );
 	     
 	    if ( fmdodraw( ADOPENAP, 0 ) == APPLCNCL )
 	      goto e_3;
 
-	    tail = (TEDINFO*)(obj[APPLPARM].ob_spec)->te_ptext;
+	    tail = (BYTE *) ((TEDINFO*)(obj[APPLPARM].ob_spec))->te_ptext;
 
 	    if ( !newtail )
 	    {
@@ -445,7 +458,7 @@ exec_file( infile, win, item, intail )
 	 }
 
 	do_box( win, item, ( win ) ? FALSE : TRUE, TRUE, TRUE );
-	run_it( file, ( newtail ) ? newtail : comtail, graphic, setdir, code );  
+	run_it( file, ( newtail ) ? newtail : comtail, graphic, setdir, code, limit );  
 
 e_3:
 	if ( newtail )
@@ -455,18 +468,22 @@ e_3:
 
 /*	Run the application	*/
 
-	VOID
-run_it( file, tail, graphic, setdir, code )
+	WORD
+run_it( file, tail, graphic, setdir, code, limit )
 	BYTE	*file,*tail;
 	WORD	graphic, setdir,code;
+	LONG	limit;
 {
 	LONG	ptrs[5];
 	BYTE	*ptr;
+	WORD	ret;
+
+	ret = 0;
 
 	if ( strlen( file ) >= PATHLEN )
 	{
 	  do1_alert( NOBUF );
-	  return;
+	  return ret;
 	}
 				/* Set default directory */
 	strcpy( file, g_buffer );
@@ -490,7 +507,7 @@ run_it( file, tail, graphic, setdir, code )
 	  else
 	  {
 	    do1_alert( NOCART );			
-	    return;
+	    return ret;
 	  }
 	}
 	else
@@ -508,10 +525,106 @@ run_it( file, tail, graphic, setdir, code )
 	  *(ptr+1) = 0;
 
 	code |= 0x0400;
+	if (limit)
+		code |= 0x0100;
 
-	ptrs[0] = file;		/* file name */
-	ptrs[3] = g_buffer;	/* default directory */
+	if (!d_multi)
+		code |= 0x1000;	/* special way to launch programs */
+				/* in single tasking mode 	  */
+				/* (Desktop won't exit!!!)	  */
+				/* See sh_write, sh_exec, sh_fork */
+		
+	ptrs[0] = (LONG) file;		/* file name */
+	ptrs[1] = limit;
+	ptrs[3] = (LONG) g_buffer;	/* default directory */
 
-	if ( !shel_write( code, graphic, 1, &ptrs[0], tail ) )
-	  fill_string( file, FTOLAUNCH );
+	if (!d_multi) {
+		/*
+		 * Preparing for launching an application.
+		 * Save windows etc. Free memory.
+		 */
+		Debug5("NEWDESK saving windows\r\n");
+		save_inf(FALSE, NULL);
+		free_windows();
+		free( lp_start );		/* free string buffer	*/
+		free( appnode );		/* free app buffer	*/
+		free( backid );
+		free( q_addr );		/* update inf file on disk	*/
+
+		Debug5("NEWDESK after freeing windows\r\n");
+#if 0
+		/* not need sine we do a save_/read_inf */
+		hide_windows(TRUE); 
+#endif
+		wind_update(0);		/* make sure screen is free */
+		menu_bar( menu_addr, FALSE );
+	}
+	if ( !(ret = shel_write( code, graphic, 1,(LONG)&ptrs[0],(LONG)tail ) ) )
+	  fill_string( file, FTOLAUNC ); /* was FTOLAUNCH, changed for LC */
+
+	if (!d_multi) {
+		/*
+		 * Do all the stuff the desktop does when it starts.
+		 */
+		Debug5("NEWDESK restoring windows\r\n");
+		menu_bar( menu_addr, TRUE );
+		appnode = (APP*)0;	/* No app buffer yet		*/
+		applist = (APP*)0;	/* No app list yet		*/
+		apsize = 0;		/* Initalize app size		*/
+		if ( !ini_icon() )		/* hide all desktop icons	*/
+		{				/* 		*/
+	  		appl_exit();
+		}
+		if ( !mem_init() )		/* init the app path buffer	*/
+		{				/* and desk app buffer		*/
+	  		appl_exit();
+		}		
+		ini_windows();
+		read_inf();
+		q_inf();
+		open_def();
+		Debug5("NEWDESK after restoring windows\r\n");
+#if 0
+		/* not need sine we do a save_/read_inf */
+		hide_windows(FALSE); 
+#endif
+	}
+
+	return ret;
 }
+#if 0
+		/* not need sine we do a save_/read_inf */
+
+/*
+ *	added 3/29/93 hmk for single tasking mode of MultiTOS
+ *	flag = TRUE:	close desktop's windows
+ *	flag = FALSE:	open desktop's windows
+ */
+
+VOID hide_windows(flag)
+WORD flag;
+{
+	REG WINDOW *wp = winhead;
+
+	if (flag) {
+		while (wp) {
+			wind_close(wp->w_id);
+			wp = (WINDOW *)wp->w_next;
+		}
+	} else {
+		show_windows(wp);
+	}
+}
+
+VOID	show_windows(wp)	/* recursive fct., so windows open in	*/
+WINDOW	*wp;			/* right order				*/
+{
+	if (wp != NULL) {
+		show_windows((WINDOW *)wp->w_next);
+		if (wp->w_id != -1)
+			open_window(wp->w_id);		
+	}
+	return;
+}
+		
+#endif

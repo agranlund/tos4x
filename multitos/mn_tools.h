@@ -6,13 +6,16 @@
  *		- added scroll_flag field to the MENU_NODE structure
  * 01/13/93 cjg - added MTOP_FLAG() and MB_FLAG()
  */
+#include "mnstuf.h"
 
+#ifndef _MN_TOOLS_H_
+#define _MN_TOOLS_H_
 
 /* STRUCTURES
  * ================================================================
  */
 
-
+#ifdef NEVER
 /* Structure for passing menu data */
 typedef struct _menu
 {
@@ -33,7 +36,7 @@ typedef struct _mn_set
    LONG   Speed;		/* The scroll speed delay */
    WORD   Height;		/* The menu scroll height */
 }MN_SET;
-
+#endif
 
 
 typedef struct _mrets
@@ -75,21 +78,11 @@ typedef struct _moblk
  */
 typedef struct sColorword
 {
-/*
-#if HIBIT_1ST
 	unsigned cborder : 4;
 	unsigned ctext	 : 4;
 	unsigned replace : 1;
 	unsigned pattern : 3;
 	unsigned cfill	 : 4;
-#else
-*/
-	unsigned cfill	 : 4;
-	unsigned pattern : 3;
-	unsigned replace : 1;
-	unsigned ctext	 : 4;
-	unsigned cborder : 4;
-/*#endif*/
 } Colorword;
 
 
@@ -403,7 +396,7 @@ typedef struct _menu_node
 #define DOWN_ARROW	1
 #define TIME_SAMPLE		150L
 
-#define INIT_MAX_HEIGHT 16
+#define INIT_MAX_HEIGHT 999
 #define MIN_HEIGHT	5
 
 #define INIT_ARROW_DELAY	250L
@@ -422,3 +415,7 @@ typedef struct _menu_node
 /* these are defined or should have been defined in gemlib etc */
 #define BEG_MCTRL	3
 #define END_MCTRL	2
+
+#define INIT_LIST_HEIGHT	8	/* Drop Down List Height */
+#endif
+

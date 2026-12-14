@@ -3,6 +3,11 @@
 
 /*	Increased MAXMENU to 31		07/07/92  	cjg		*/
 
+#ifndef _DESKDEFI_H_
+#define _DESKDEFI_H_
+
+#include "obdefs.h"
+
 #define DOWARNING	0	/* Do we need initial warning box ? 	     */
 				/* There is also a flag in Gemjstrt.s:       */
 				/* 'dodowarn', which must be set along       */
@@ -131,6 +136,7 @@ typedef	struct	app
 	BYTE	a_doc[14];	/* doc name	*/
 	WORD	a_pref;		/* launch pref	set dir etc */	
 	UWORD	a_key;		/* key definition	*/
+	LONG	a_limit;	/* max. memory to allow */
 	BYTE	a_argu[ARGULEN];
 	BYTE	*a_next;	/* app pointer	*/
 } APP;
@@ -144,3 +150,14 @@ typedef struct idtype
 	BYTE	*i_path;
 	BYTE	i_name[14];
 } IDTYPE;
+
+
+typedef struct fntlst {
+	WORD	fnt_id;
+	WORD	fnt_type;
+	BYTE	fnt_name[36];
+} FNTLST;
+
+
+#endif
+

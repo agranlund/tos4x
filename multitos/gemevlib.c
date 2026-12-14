@@ -1,29 +1,3 @@
-/*
-*************************************************************************
-*			Revision Control System
-* =======================================================================
-*  $Revision: 1.2 $	$Source: f:\multitos/RCS/gemevlib.c,v $
-* =======================================================================
-*  $Author: ersmith $	$Date: 1993/03/08 20:07:02 $	$Locker:  $
-* =======================================================================
-*  $Log: gemevlib.c,v $
-*  Revision 1.2  1993/03/08  20:07:02  ersmith
-*  REAL MultiTOS 1.01
-*
- * Revision 1.1  1993/02/24  23:52:46  ersmith
- * 1 meg floppy MultiTOS
- *
-* Revision 2.2  89/04/26  18:22:19  mui
-* TT
-* 
-* Revision 2.1  89/02/22  05:25:53  kbad
-* *** TOS 1.4  FINAL RELEASE VERSION ***
-* 
-* Revision 1.1  88/06/02  12:31:43  lozben
-* Initial revision
-* 
-*************************************************************************
-*/
 /*	GEMEVLIB.C	1/28/84 - 02/02/85	Lee Jay Lorenzen	*/
 /*	Reg Opt		03/09/85		Derek Mui		*/
 /*	1.1		03/21/85 - 04/10/85	Lowell Webster		*/
@@ -39,6 +13,8 @@
 /*	Take out g_wsend			1/9/91	D.Mui		*/
 /*	Change at ev_block for Mint OS	7/23/91		D.Mui		*/
 /*	Change at every functions who make ev_block call 7/23/91 D.Mui	*/
+/*	Convert to Lattice C 5.51			 2/17/93 C.Gee  */
+/*	Force the use of prototypes			 2/24/93 C.Gee  */
 
 /*	-----------------------------------------------------------
 *	AES Version 4.0	MultiTOS version is written by Derek M. Mui
@@ -56,20 +32,13 @@
 *	-------------------------------------------------------------
 */
 
-#include <compiler.h>
-#include <machine.h>
-#include <pdstruct.h>
-#include <dispvars.h>
-#include <obdefs.h>
-#include <gemlib.h>
-#include <aesmint.h>
+#include "pgem.h"
+#include "pmisc.h"
+
+#include "machine.h"
+#include "dispvars.h"
+#include "mintbind.h"
 						/* in ASYNC88.C		*/
-EXTERN	EVB	*eret();
-EXTERN	EVSPEC	iasync();
-EXTERN	EVSPEC	acancel();
-EXTERN	UWORD	aret();
-EXTERN	EVSPEC	mwait();
-EXTERN	PD	*ch_mowner();
 
 EXTERN	WORD	cu_xrat, cu_yrat;
 EXTERN	WORD	kstate;
@@ -128,7 +97,7 @@ ev_rets( rets )
 *	Wait for a key to be ready at the keyboard and return it. 
 */
 	UWORD
-ev_keybd()
+ev_keybd( VOID )
 {
 	EVB	*e;
 
@@ -183,7 +152,7 @@ ev_mouse( pmo, rets )
 {
 /*	EVB		*e;	*/
 
-	if ( ev_block( AMOUSE, pmo ) )
+	if ( ev_block( AMOUSE, ( LONG )pmo ) )
 	{
 	  ev_rets( &rets[0] );
 	  return( TRUE );
@@ -202,14 +171,6 @@ ev_mesag( pbuff )
 	BYTE	*pbuff;
 {
 	return( ap_rdwr(AQRD, currpd->p_pid, EV_BUFSIZE, pbuff) );
-#if 0
-	if ( !rd_mymsg( pbuff ) )	/* check internal message 	*/
-	{				
-	  if ( !rd_wmmsg( currpd, pbuff ) ) 	/* check window message	*/
-	    return( ap_rdwr(AQRD, currpd->p_pid, EV_BUFSIZE, pbuff) );
-	}
-	return( TRUE );
-#endif
 }
 
 
@@ -220,7 +181,7 @@ ev_mesag( pbuff )
 ev_timer( count )
 	LONG		count;
 {
-	count = count / gl_ticktime;
+	count = count /(LONG) gl_ticktime;
 	if ( count )
 	{
 	  if ( !ev_block( ADELAY, count ) )
@@ -236,13 +197,13 @@ ev_timer( count )
 ev_mchk(pmo)
 	REG MOBLK		*pmo;
 { 
-	if ( pmo->m_out != inside( cu_xrat, cu_yrat, &pmo->m_x ) )
+	if ( pmo->m_out != inside( cu_xrat, cu_yrat, ( GRECT *)&pmo->m_x ) )
 	  return( TRUE );
 	else
 	  return( FALSE );
 
 	if ( ( currpd == gl_mowner ) && 
-	     ( pmo->m_out != inside( cu_xrat, cu_yrat, &pmo->m_x) ) )
+	     ( pmo->m_out != inside( cu_xrat, cu_yrat, ( GRECT *)&pmo->m_x) ) )
 	  return( TRUE );
 	else
 	  return( FALSE );
@@ -267,8 +228,6 @@ check_event( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 
 	what = 0;
 
-	Debug7( currpd->p_name );
-	Debug7( " Check_event calls chkkbd\r\n" );
 	chkkbd();			/* process all the events	*/
 
 	Debug7( " Check_event calls forker\r\n" );
@@ -296,14 +255,24 @@ check_event( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	      what |= MU_BUTTON;
 	   }
 
-	   if ( currpd != ch_mowner( cu_button ) )
+	   if ( currpd != ch_mowner( cu_button, 1 ) )
 	      what &= ~MU_BUTTON;
 	}
 
 						/* quick check mouse rec*/
 	if (flags & MU_M1)
 	{
-	  Debug7( "Check mu_m1\r\n" );
+	  Debug7( "Check mu_m1: out=" );
+	  Ndebug7(pmo1->m_out);
+	  Debug7("x=");
+	  Ndebug7(pmo1->m_x);
+	  Debug7("y=");
+	  Ndebug7(pmo1->m_y);
+	  Debug7("w=");
+	  Ndebug7(pmo1->m_w);
+	  Debug7("h=");
+	  Ndebug7(pmo1->m_h);
+	  Debug7("\r\n");
 	  if ( ev_mchk( pmo1 ) )
 	    what |= MU_M1;
 	}
@@ -323,13 +292,13 @@ check_event( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	  {
 	    Debug7( "1 Check ev_mesag address is\r\n" );
 	    Ndebug7( mebuff );
-	    ev_mesag( mebuff );
+	    ev_mesag( ( BYTE *)mebuff );
 	    what |= MU_MESAG;
 	  }
 	  else
 	  {
 	    Debug7( "2 Check rd_inmsg\r\n" );
-	    if ( rd_inmsg( EV_BUFSIZE, mebuff ) )
+	    if ( rd_inmsg( EV_BUFSIZE, ( BYTE *)mebuff ) )
 	      what |= MU_MESAG;
   	  }
 	}
@@ -340,7 +309,7 @@ check_event( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	{
 	  if ( flags & MU_TIMER )
 	  {				/* if timer zero */
-	    tmcount = tmcount / gl_ticktime;
+	    tmcount = tmcount / (LONG)gl_ticktime;
 
 	    if ( !tmcount ) 	
 	      what |= MU_TIMER;
@@ -367,22 +336,19 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	REG WORD	prets[];
 {
 	QPB		m;
-	EVSPEC		wmask, kbmsk, bumsk, xbumsk,
+	EVSPEC		wmask, kbmsk, bumsk,
+#if 1
+ xbumsk,
+#endif
 			m1msk, m2msk, qrmsk, tmmsk;
 	REG EVSPEC	which;
 	REG WORD	what;
-/*	REG CQUEUE	*pc;*/
-/*	WORD		type;*/
 	EVB		*e;
-/*	LONG		i;*/
 
-	what = wmask = kbmsk = xbumsk = bumsk = m1msk = m2msk = qrmsk = tmmsk = 0x0;
-#if 0
-	chkkbd();			/* process all the events	*/
-
-	forker();
+	what = wmask = kbmsk = bumsk = m1msk = m2msk = qrmsk = tmmsk = 0x0;
+#if 1
+	xbumsk = 0;
 #endif
-	
 	if ( ( currpd->p_state == PS_ALLRUN ) && ( currpd != errpd ) 
 		&& ( currpd != scr_pd ) )
 	{
@@ -398,13 +364,13 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 					/* quick check timer	*/
 	if ( flags & MU_TIMER ) 
 	{
-	  tmcount /= gl_ticktime;
+	  tmcount /= (LONG)gl_ticktime;
 	  if ( !( tmcount ) )
 	  {
 	    if ( currpd->p_state == PS_RUN )
 	      what |= MU_TIMER;
 	    else
-	      tmcount = gl_ticktime;
+	      tmcount = (LONG)gl_ticktime;
 	  }
 	}
 
@@ -416,21 +382,22 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	  if (flags & MU_BUTTON)		/* wait for a button	*/	
 	    wmask |= bumsk = iasync( ABUTTON, buparm );
 
+#if 1		/* MU_XBUTTON isn't used anywhere else! */
 	  if (flags & MU_XBUTTON)
 	    wmask |= xbumsk = iasync( AXBUTTON, buparm ); 
-					
+#endif
 	  if (flags & MU_M1)			/* wait for mouse rect.	*/
-	    wmask |= m1msk = iasync( AMOUSE, pmo1 ); 
+	    wmask |= m1msk = iasync( AMOUSE, ( LONG )pmo1 ); 
 					
 	  if (flags & MU_M2)			/* wait for mouse rect.	*/
-	    wmask |= m2msk = iasync( AMOUSE, pmo2 ); 
+	    wmask |= m2msk = iasync( AMOUSE, ( LONG )pmo2 ); 
 
 	  if (flags & MU_MESAG)			/* wait for message	*/
 	  {
 	    m.qpb_pid = currpd->p_pid;
 	    m.qpb_cnt = EV_BUFSIZE;
-	    m.qpb_buf = mebuff;
-	    wmask |= qrmsk = iasync( AQRD, &m );
+	    m.qpb_buf = ( BYTE *)mebuff;
+	    wmask |= qrmsk = iasync( AQRD, ( LONG )&m );
 	  }
 					
 	  if ( flags & MU_TIMER )		/* wait for timer	*/
@@ -447,7 +414,7 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	  {
 	    if ( cpdid == currpd->p_pid )
 	      cpdid = -1;
-	
+	    
 	    currpd->p_state = PS_RUN;
 	  }
 	}
@@ -479,6 +446,13 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	    }
 	  }
 
+#if 1
+/* MU_XBUTTON isn't used anywhere. What's it supposed to do?  Note
+ * that gemasync.c doesn't even look at AXBUTTON, so this code is
+ * bogus until gemasync.c is updated!
+ * or is it... commenting it out causes all sorts of bizarreness.
+ * what's going on???
+ */
 	  if ( which & xbumsk )			/* or button event	*/
 	  {
 	    if ( e = eret( xbumsk ) )
@@ -490,9 +464,10 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	      what |= MU_XBUTTON;
 	    }
 	  }
-
+#endif
 	  if ( which & m1msk )
 	  {
+	    Debug7("ev_multi: m1msk event\r\n");
 	    aret( m1msk );
 	    what |= MU_M1;
 	  }
@@ -516,13 +491,13 @@ ev_multi( flags, pmo1, pmo2, tmcount, buparm, mebuff, prets )
 	  }
 	}
 
-	
+	Debug7("ev_multi(): exiting\r\n");	
 	return( what );			/* return what happened */
 }
 
 
 /*
-*	Wait for a key to be ready at the keyboard and return it. 
+* Set the double-click speed.
 */
 	WORD
 ev_dclick( rate, setit )
