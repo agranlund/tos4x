@@ -98,7 +98,11 @@ extern long mcpu;		/* in main.c */
  * by setting no_mem_prot to 1.
  */
 
+#ifdef NO_MEMPROT
+int no_mem_prot = 1;
+#else
 int no_mem_prot;
+#endif
 long page_table_size;
 
 /*

@@ -127,8 +127,13 @@ typedef FILESYS * ARGS_ON_STACK (*FSFUNC) P_((struct kerinfo *));
 /* uk: made this lie outside of functions, as load_filesys() and
  *     load_devdriver() need access to it.
  */
+#ifdef MULTITOS
+#define NPATHS 1
+static const char *const ext_paths[NPATHS] = {"\\MULTITOS"};
+#else
 #define NPATHS 3
 static const char *const ext_paths[NPATHS] = {"", "\\MINT", "\\MULTITOS"};
+#endif
 
 void
 load_filesys()

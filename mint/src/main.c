@@ -207,7 +207,7 @@ unsigned char framesizes[16] = {
 /*1*/	0,	/* M68020/M68030/M68040 throwaway */
 /*2*/	2,	/* M68020/M68030/M68040 instruction error */
 /*3*/	2,	/* M68040 floating point post instruction */
-/*4*/	3,	/* MC68LC040/MC68EC040 unimplemented floating point instruction */
+/*4*/	4,	/* MC68LC040/MC68EC040 unimplemented floating point instruction */
 /*5*/	0,	/* NOTUSED */
 /*6*/	0,	/* NOTUSED */
 /*7*/	26,	/* M68040 access error */	
@@ -243,6 +243,7 @@ xbra_install(xv, addr, func)
 	xv->jump = JMP_OPCODE;
 	xv->this = func;
 	xv->next = *((struct xbra **)addr);
+	cpush(&xv->jump, 6L);
 	*((short **)addr) = &xv->jump;
 }
 
@@ -369,12 +370,14 @@ init_intr()
 	xbra_install(&old_divzero, 20L, new_divzero);
 	xbra_install(&old_trace, 36L, new_trace);
 	xbra_install(&old_priv, 32L, new_priv);
-	if (tosvers >= 0x106)
+	if (tosvers >= 0x106 && mcpu < 40)
 		xbra_install(&old_linef, 44L, new_linef);
 	xbra_install(&old_chk, 24L, new_chk);
 	xbra_install(&old_trapv, 28L, new_trapv);
-	for (i = (int)(sizeof(old_fpcp) / sizeof(old_fpcp[0])); i--; ) {
-		xbra_install(&old_fpcp[i], 192L + i * 4, new_fpcp);
+	if (mcpu < 40) {
+		for (i = (int)(sizeof(old_fpcp) / sizeof(old_fpcp[0])); i--; ) {
+			xbra_install(&old_fpcp[i], 192L + i * 4, new_fpcp);
+		}
 	}
 	xbra_install(&old_mmuconf, 224L, new_mmu);
 	xbra_install(&old_pmmuill, 228L, new_mmu);
@@ -430,8 +433,10 @@ restr_intr()
 		*((long *)0x2cL) = (long) old_linef.next;
 	*((long *)0x18L) = (long) old_chk.next;
 	*((long *)0x1cL) = (long) old_trapv.next;
-	for (i = (int)(sizeof(old_fpcp) / sizeof(old_fpcp[0])); i--; ) {
-		((long *)0xc0L)[i] = (long) old_fpcp[i].next;
+	if (mcpu < 40) {
+		for (i = (int)(sizeof(old_fpcp) / sizeof(old_fpcp[0])); i--; ) {
+			((long *)0xc0L)[i] = (long) old_fpcp[i].next;
+		}
 	}
 	*((long *)0xe0L) = (long) old_mmuconf.next;
 	*((long *)0xe4L) = (long) old_pmmuill.next;
@@ -665,6 +670,7 @@ main(argc, argv)
 		Cconws(" (and all the rest)\r\n");
         }
 
+#ifndef TOS_INTEGRATED
 /* greetings */
 	Cconws(greet1);
 	ksprintf(buf, VERS_STRING, MAJ_VERSION, MIN_VERSION);
@@ -673,6 +679,7 @@ main(argc, argv)
 
 #ifdef __TURBOC__
 	Cconws("PRELIMINARY PureC compiled version!\r\n");
+#endif
 #endif
 
 	if (yn)
@@ -836,6 +843,7 @@ main(argc, argv)
  */
 	d_setpath(curpath);
 	
+#ifndef NO_DRIVERS
 	load_devdriver();
 
 #ifndef PROFILING
@@ -847,9 +855,12 @@ main(argc, argv)
  * directory on us!!
  */
 	(void)d_setpath(curpath);
+#endif
 	
 /* load the configuration file */
+#ifndef NO_CONF
 	load_config();
+#endif
 
 	*((long *)0x4c2L) |= PSEUDODRVS;
 
@@ -872,7 +883,9 @@ main(argc, argv)
 	}
 
 /* run any programs appearing after us in the AUTO folder */
+#ifndef NO_AUTO
 	run_auto_prgs();
+#endif
 
 /* run the initial program */
 /* if that program is in fact GEM, we start it via exec_os, otherwise
@@ -938,7 +951,9 @@ Cconws("to run initially in MINT.CNF, with an INIT= line\r\n");
 	restr_screen();
 
 	(void)Super((void *)tosssp);	/* gratuitous (void *) for Lattice */
+#ifndef TOS_INTEGRATED
 	Cconws("leaving MiNT\r\n");
+#endif
 
 	if (curs_off)
 		Cconws("\033f");	/* disable cursor */
@@ -1085,14 +1100,18 @@ getmch()
 				if (jar->value & 0xffff0000L)
 					screen_boundary = 15;
 			} else if (!strncmp(jar->tag.aschar, "MiNT",4)) {
+#ifndef TOS_INTEGRATED
 				Cconws("MiNT is already installed!!\r\n");
+#endif
 				Pterm(2);
 			} else if (!strncmp(jar->tag.aschar, "_AKP",4)) {
 				gl_lang = (int) ((jar->value >> 8) & 0x00ff);
 			} else if (!strncmp(jar->tag.aschar, "PMMU",4)) {
 				/* jr: if PMMU cookie exists, someone else is
 				   already using the PMMU */
+#ifndef TOS_INTEGRATED
 				Cconws ("MiNT: PMMU already in use, memory protection turned off.\r\n");
+#endif
 				no_mem_prot = 1;
 			}
 			jar++;
@@ -1490,12 +1509,15 @@ void
 load_config()
 {
 	int fd;
-
+#ifndef MULTITOS
 	fd = (int) f_open("mint.cnf", 0);
 	if (fd < 0)
 		fd = (int) f_open("\\mint\\mint.cnf", 0);
 	if (fd < 0)
 		fd = (int) f_open("\\multitos\\mint.cnf", 0);
+#else
+	fd = (int) f_open("\\multitos\\mint.cnf", 0);
+#endif	
 	if (fd < 0) return;
 	do_file(fd);
 	f_close(fd);

@@ -44,6 +44,7 @@ static long	ARGS_ON_STACK bios_select	P_((FILEPTR *f, long p, int mode));
 static void	ARGS_ON_STACK bios_unselect	P_((FILEPTR *f, long p, int mode));
 static long	ARGS_ON_STACK bios_tseek	P_((FILEPTR *f, long where, int whence));
 static long	ARGS_ON_STACK bios_close	P_((FILEPTR *f, int pid));
+static void	wakewrite	P_((PROC *p));
 
 long	ARGS_ON_STACK null_open	P_((FILEPTR *f));
 long	ARGS_ON_STACK null_write	P_((FILEPTR *f, const char *buf, long bytes));
@@ -1420,7 +1421,7 @@ bios_tread(f, buf, bytes)
  * wakewrite(p): wake process p sleeping in write (timeout)
  */
 
-static void ARGS_ON_STACK
+static void
 wakewrite(p)
 	PROC *p;
 {

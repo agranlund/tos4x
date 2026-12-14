@@ -33,6 +33,16 @@ All rights reserved.
 #define FASTTEXT	/* include the fast text device (do NOT do this on Falcons!) */
 #endif
 
+#ifdef TOS_INTEGRATED
+#ifndef MULTITOS
+#define MULTITOS
+#endif
+/*#define NO_DRIVERS*/
+/*#define NO_CONF*/
+#define NO_AUTO
+#define NO_MEMPROT
+#endif
+
 /* PATH_MAX is the maximum path allowed. The kernel uses this in lots of
  * places, so there isn't much point in file systems allowing longer
  * paths (they can restrict paths to being shorter if they want).
