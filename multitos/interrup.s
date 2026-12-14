@@ -144,7 +144,7 @@ _tiksav:	.ds.l	1		; addr in gsx driver of tick service
 _NUM_TICK:	.ds.l	1
 _CMP_TICK:	.ds.l	1
 TICKS:		.ds.l	1		; absolute number of ticks NOT GLOBAL!
-		.ds.l	23		; gsx stack for mouse
+		.ds.l	256		; gsx stack for mouse
 gstack:		.ds.l	1
 		.ds.l	200		; tick stack
 tstack:		.ds.l	1

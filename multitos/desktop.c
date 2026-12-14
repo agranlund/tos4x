@@ -557,7 +557,7 @@ ini_rsc()
 	if (!d_multi) {
 		obj[MINTCBOX].ob_flags |= HIDETREE;
 	} else {
-		tosvers = (WORD)mintvers;
+		tosvers = (WORD)(mintvers & 0xff00) | (((mintvers & 0xff) / 10) << 4) | ((mintvers & 0xff) % 10);
 		verstring = get_string(MTOSVERS);
 		ted->te_ptext = verstring;
 	}
@@ -920,6 +920,10 @@ m_2:
 
 					/* check desktop file	*/	
 	put_keys();			/* set up the key menu	*/
+
+#if RAVEN
+	menu_addr[VIDITEM].ob_state |= DISABLED;
+#endif
 
 	if (!build_fontmenu()) 		/* Build the font popup menu */
 		goto m_1;		/* for "Set Color & Style"   */

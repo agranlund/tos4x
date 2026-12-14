@@ -97,8 +97,8 @@ VOID mt_wakeup( VOID );
 
 GLOBAL	WORD	mt_fd;		/* file handle for our special AES "device" */
 struct kerinfo *mt_kernel;
-static LONG mtwhich = 0;
-static WORD mtdata = 0;
+static LONG mtwhich;
+static WORD mtdata;
 
 
 

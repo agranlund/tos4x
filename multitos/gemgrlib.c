@@ -371,12 +371,14 @@ gr_growbox(po, pt)
 	WORD		cx, cy;
 	WORD		cnt, xstep, ystep;
 
+#if !RAVEN
 	gr_stepcalc(po->g_w, po->g_h, pt, &cx, &cy, &cnt, &xstep, &ystep);
 	gr_movebox(po->g_w, po->g_h, po->g_x, po->g_y, cx, cy);
 	gsx_moff();
 	for (i=0; i<2; i++)
 	  gr_xor(TRUE, cnt, cx, cy, po->g_w, po->g_h, xstep, ystep, TRUE);
 	gsx_mon();
+#endif
 } /* gr_growbox */
 
 
@@ -394,6 +396,7 @@ gr_shrinkbox(po, pt)
 	WORD		cx, cy;
 	WORD		cnt, xstep, ystep;
 
+#if !RAVEN
 	gr_stepcalc(po->g_w, po->g_h, pt, &cx, &cy, &cnt, &xstep, &ystep);
 	gsx_moff();
 	for (i=0; i<2; i++)
@@ -401,6 +404,7 @@ gr_shrinkbox(po, pt)
 			-xstep, -ystep, TRUE);
 	gsx_mon();
 	gr_movebox(po->g_w, po->g_h, cx, cy, po->g_x, po->g_y);
+#endif
 } /* gr_shrinkbox */
 
 

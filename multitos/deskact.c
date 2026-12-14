@@ -1696,7 +1696,7 @@ BYTE	sbuff[200];
 
 
 static LONG oldpipesig;
-static BYTE pipename[] = "U:\\PIPE\\DRAGDROP.AA";
+static BYTE pipename[20];
 
 /*	Drag and drop to another window	*/
 
@@ -1767,6 +1767,7 @@ ddcreate( WORD apid, WORD winid, WORD msx, WORD msy, WORD kstate, char *exts )
 	LONG fd_mask;
 	BYTE c;
 
+	strcpy( "U:\\PIPE\\DRAGDROP.AA", pipename );
 	pipename[17] = pipename[18] = 'A';
 	fd = -1;
 	do {
@@ -1913,6 +1914,7 @@ ddopen( WORD ddnam, BYTE *preferext)
 	WORD i;
 	BYTE *to, *from, c;
 
+	strcpy( "U:\\PIPE\\DRAGDROP.AA", pipename );
 	pipename[18] = ddnam & 0x00ff;
 	pipename[17] = (ddnam & 0xff00) >> 8;
 

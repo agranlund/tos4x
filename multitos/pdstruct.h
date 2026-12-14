@@ -93,7 +93,11 @@ CDA
 
 /*	Each process's super stack size		*/
 
+#if RAVEN
+#define STACK1_SIZE 1536
+#else
 #define STACK1_SIZE 800
+#endif
 
 
 /*	Warning! Don't change the following structure's size and field	*/

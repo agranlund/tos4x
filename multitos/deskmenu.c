@@ -734,8 +734,10 @@ opt1:	      ins_icons();
 	    break;
 
 	  case VIDITEM: 
+#if !RAVEN
 	    if ( set_video() )
 	      d_exit = L_CHGRES;
+#endif
 	    break;		  	
 	}
 }

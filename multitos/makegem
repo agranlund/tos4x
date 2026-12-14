@@ -49,8 +49,14 @@
 # Compiler options
 #
 
-DEFINES	   = '-dDESKPRG=0'
-MASDEFINES = '-D=DESKPRG=0'
+.SUFFIXES: .o .c .s
+
+ifndef RAVEN
+RAVEN=1
+endif
+
+DEFINES	   = -dDESKPRG=0 -dRAVEN=$(RAVEN)
+MASDEFINES = -D=DESKPRG=0 -D=RAVEN=$(RAVEN)
 
 
 # Flags for lc.ttp
