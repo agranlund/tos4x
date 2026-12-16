@@ -3635,24 +3635,36 @@ bloop1:	add.l	d1,a0			; increment exception number (!030)
 * can load in some user code.
 *
 
-	bsr	_dskboot		; attempt to boot from disk
+.if RAVEN
+	lea		-1024(sp),sp	; keep top of _supstk safe in case of Pexec
+
+	move.l	hdv_rw,-(sp)	
+	bsr		_dskboot		; attempt to boot from disk
+	move.l	(sp)+,a0
+
+.if systype == rom
+	cmpa.l	hdv_rw,a0
+ 	bne.b	bskipdma		; skip dmaboot if already booted
+	bsr		dmaboot			; attempt to boot from DMA bus
+bskipdma:
+.endif
+
+	bsr		findpackages	; find RAM packages
+	lea		1024(sp),sp
+
+.else
+
+	bsr		_dskboot		; attempt to boot from disk
 
 .if systype == rom
 	bsr	dmaboot			; attempt to boot from DMA bus
 .endif
 
-.if RAVEN
-	* keep top of _supstk safe in case reset-resident code calls Pexec
-	lea	-1024(sp),sp
-	bsr	findpackages		; find RAM packages
-	lea	1024(sp),sp
-.else
 	bsr	findpackages		; find RAM packages
 .endif
 
 	tst.w	_cmdload		; load shell from disk?
 	beq	st_1			; (no -- execute GEM in ROM)
-
 
 *+
 *  Bring up COMMAND.PRG:
