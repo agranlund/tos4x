@@ -328,7 +328,11 @@ IDEWRITE    equ	    $30	    ; opcode for Write sectors
 IDENTIFY    equ	    $ec	    ; opcode for Identify Drive
 D_IDENTIFY  equ	    2	    ; delay between power on and identify() (500us)
 D_WORST	    equ	    2000    ; worst case delay (10s)
+.if RAVEN
+IDERDY	    equ	    100     ; delay to wait for IDE drive to be ready (500ms)
+.else
 IDERDY	    equ	    1000    ; delay to wait for IDE drive to be ready
+.endif
 MAXIDE	    equ	    16	    ; highest IDE-AT unit# (unit 0 ONLY)
 
 ; Error codes to return to BIOS
@@ -1886,10 +1890,18 @@ _iderdy:
 	andi.b	#7,d0		; mask off flags (if any)
 	lsl.b	#4,d0		; shift unit # to place
 	move.b	d0,IDESDH	; set drive #
+.if RAVEN=0
 	move.b	#$50,d1		; ready status
+.endif
 	move.l	#IDERDY,d0	; set up timer
 	add.l	_hz_200,d0
+.if RAVEN
+ir0:	move.b	IDEASR,d1	; BSY clear and DRDY set, ignore DSC
+	andi.b	#$c0,d1
+	cmpi.b	#$40,d1
+.else
 ir0:	cmp.b	IDEASR,d1	; is drive ready and not busy?
+.endif
 	beq.b	ir1		; if so, return with drive ready
 	cmp.l	_hz_200,d0	; time-out yet?
 	bcc.b	ir0		; if not, wait longer
